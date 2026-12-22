@@ -2,6 +2,7 @@
 import { LH, FT, TH, isSolid, isPool, stairCells, openEdges } from './house.js';
 import { ITEMS, OPENS, FENCES } from './catalog.js';
 import { wk, fk } from './store.js';
+import { Balls } from './life.js';
 import { computeRooms, roomAt } from './rooms.js';
 
 const EYE = 1.6, RAD = 0.24;
@@ -13,6 +14,8 @@ export class Walk {
     this.on = false;
     this.stick = { x: 0, y: 0 };
     this.keys = new Set();
+    this.balls = new Balls(world);
+    this.passable = (k, w, u) => (!isSolid(w) && FENCES[w.k]?.pass) || this.pass?.get(k)?.some(([p, q]) => u > p + 0.16 && u < q - 0.16);
   }
 
   start() {
@@ -32,6 +35,8 @@ export class Walk {
     Object.assign(this, { x, z, y: 0, pitch: -0.04, on: true });
     this._index();
     this.w.walking = true;
+    this.w.life.player = { x, y: 0, z, sp: 0 };
+    this.balls.start();
     this.w.camera.fov = 68;
     this.w.camera.near = 0.06;
     this.w._offset();
@@ -42,6 +47,8 @@ export class Walk {
     this.on = false;
     this.yaw = undefined;
     this.w.walking = false;
+    this.w.life.player = null;
+    this.balls.stop();
     this.w.camera.fov = 32;
     this.w.camera.near = 0.3;
     Object.assign(this.w.goal, this.saved);
@@ -125,6 +132,10 @@ export class Walk {
     let mz = this.stick.y + (k.has('s') || k.has('arrowdown') ? 1 : 0) - (k.has('w') || k.has('arrowup') ? 1 : 0);
     const m = Math.hypot(mx, mz);
     if (m > 1) { mx /= m; mz /= m; }
+    const pl = this.w.life.player;
+    pl.sp = Math.min(1, m) * 3;
+    Object.assign(pl, { x: this.x, y: this.y, z: this.z });
+    this.balls.tick(dt, pl, this);
     const g = this.ground(this.x, this.z, this.y);
     const dy = g - this.y;
     if (m < 0.05 && Math.abs(dy) < 0.002) return;

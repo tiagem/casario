@@ -277,6 +277,18 @@ export function removeObj(s, coll, id) {
   s.set(coll, id, undefined);
 }
 
+// Peças de andares que perderam o chão caem para o piso de baixo.
+export function gravity(s) {
+  const has = (l, x, z) => s.floors.has(fk(l, Math.floor(x), Math.floor(z)));
+  for (const [id, o] of [...s.objs]) {
+    const d = ITEMS[o.t];
+    if (!o.l || !d || d.mount || d.roof || d.stairs || has(o.l, o.x, o.z)) continue;
+    let l = o.l - 1;
+    while (l > 0 && !has(l, o.x, o.z)) l--;
+    s.set('objs', id, { ...o, l, y: 0 });
+  }
+}
+
 // ---------------------------------------------------------------- telhados
 export function newRoof(s, l, t, x0, z0, x1, z1, mats) {
   const w = x1 - x0, d = z1 - z0;

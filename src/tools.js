@@ -35,6 +35,7 @@ export class Tools {
     this.selG = new T.Group();
     world.overlay.add(this.prev, this.selG);
     store.listeners.add(() => this._validateSel());
+    world.onlift = (h) => { this.selG.position.y = h; };
     const c = world.canvas;
     c.addEventListener('pointerdown', (e) => this.down(e));
     c.addEventListener('pointermove', (e) => this.move(e));
@@ -101,6 +102,7 @@ export class Tools {
   _draw() {
     const w = this.w;
     this._clear(this.selG);
+    if (!this.sel || !w.life.drops.has(this.sel.coll + ':' + this.sel.id)) this.selG.position.y = 0;
     w.invalidate();
     if (!this.sel) { w.setHidden([]); return; }
     const { coll, id } = this.sel;
@@ -544,7 +546,7 @@ export class Tools {
       const bad = this.badPos;
       this.badPos = false;
       if (d.isNew) return this._dropNew(v, bad);
-      if (v && !bad) { this._commitObj(v); this.ui.sound('put'); }
+      if (v && !bad) { this._commitObj(v); this.ui.sound('put'); if (!ITEMS[v.t].mount && !ITEMS[v.t].stairs) this.w.life.drop('objs:' + this.sel.id, 0.14); }
       this._draw();
       return;
     }
@@ -552,7 +554,7 @@ export class Tools {
     if (d.k === 'floor' && d.r) {
       const [x0, z0, x1, z1] = d.r;
       if (!d.erase && this.tool.use === 'p' && this.w.level) return this.ui.toast('As piscinas só podem ficar no rés do chão.');
-      s.run(() => { for (let x = x0; x < x1; x++) for (let z = z0; z < z1; z++) s.set('floors', fk(this.w.level, x, z), d.erase ? undefined : this.tool.mat); });
+      s.run(() => { for (let x = x0; x < x1; x++) for (let z = z0; z < z1; z++) s.set('floors', fk(this.w.level, x, z), d.erase ? undefined : this.tool.mat); if (d.erase) ops.gravity(s); });
       this.ui.sound(d.erase ? 'del' : 'paint');
       return;
     }
@@ -609,11 +611,11 @@ export class Tools {
     if (n === 'erase') {
       if (this.tool.what === 'room') {
         const g = this._g(p);
-        if (g && s.run(() => ops.removeRoom(s, w.level, Math.floor(g.x), Math.floor(g.z)))) this.ui.sound('del');
+        if (g && s.run(() => { ops.removeRoom(s, w.level, Math.floor(g.x), Math.floor(g.z)); ops.gravity(s); })) this.ui.sound('del');
         else this.ui.toast('Toca dentro de uma divisão fechada.');
         return;
       }
-      if (this.tool.what === 'floor') { const g = this._g(p); if (g) { s.set('floors', fk(w.level, Math.floor(g.x), Math.floor(g.z)), undefined); this.ui.sound('del'); } return; }
+      if (this.tool.what === 'floor') { const g = this._g(p); if (g) { s.run(() => { s.set('floors', fk(w.level, Math.floor(g.x), Math.floor(g.z)), undefined); ops.gravity(s); }); this.ui.sound('del'); } return; }
       s.begin();
       this.drag = { k: 'erase' };
       this._erase(p, true);
@@ -698,6 +700,8 @@ export class Tools {
     this.select(keep ? null : { coll: 'objs', id });
     if (v.l !== this.w.level) this.w.level = v.l;
     this.fresh = !keep;
+    const d = ITEMS[v.t];
+    if (!d.mount && !d.stairs && !d.roof) this.w.life.drop('objs:' + id, d.cat === 'arvores' || d.tree ? 0.25 : 0.55);
     this.ui.changed();
   }
 

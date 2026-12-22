@@ -1,46 +1,66 @@
 // Estações e tempo: neve acumulada, chão molhado e o que cai do céu.
 import * as T from '../vendor/three.min.js';
+import { ENV, GI, GI_PARS, SSR, SSR_PARS } from './shading.js';
 
 export const SEASONS = { primavera: 'Primavera', verao: 'Verão', outono: 'Outono', inverno: 'Inverno' };
 export const WEATHER = { limpo: 'Limpo', petalas: 'Pétalas', folhas: 'Folhas', chuva: 'Chuva', neve: 'Neve', pirilampos: 'Pirilampos' };
 export const TYPICAL = { primavera: 'petalas', verao: 'limpo', outono: 'folhas', inverno: 'neve' };
 export const AUTUMN = ['#d9822b', '#c4512a', '#e0a52e', '#a83a2a', '#cf9a3a', '#8f7a35'];
 
-// partilhado por todos os materiais do exterior
-export const ENV = { snow: { value: 0 }, wet: { value: 0 }, tint: { value: new T.Color('#ffffff') } };
+export { ENV };
 
-// Junta neve e chuva a um material. 'sn' (por vértice) diz o que está ao ar livre.
-export function weatherize(m, { always = false, prev } = {}) {
+// Material do mundo: neve, chuva, iluminação global e reflexos traçados no ecrã.
+// outside: 'attr' usa o atributo 'sn' por vértice, 1 ao ar livre, 0 abrigado.
+export function weatherize(m, { outside = 'attr', prev, ssr = true } = {}) {
+  const attr = outside === 'attr';
   m.onBeforeCompile = (sh, r) => {
     prev?.(sh, r);
-    sh.uniforms.uSnow = ENV.snow;
-    sh.uniforms.uWet = ENV.wet;
+    Object.assign(sh.uniforms, { uSnow: ENV.snow, uWet: ENV.wet, uEup: ENV.eUp, uEdn: ENV.eDn, giUp: GI.up, giDn: GI.dn, giLo: GI.lo, giSize: GI.size, giOn: GI.on, ssrTex: SSR.tex, ssrVP: SSR.vp, ssrView: SSR.view, ssrOn: SSR.on, ssrT: SSR.t });
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWp; varying float vSn;${always ? '' : ' attribute float sn;'}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWp; varying float vSn;${attr ? ' attribute float sn;' : ''}`)
       .replace('#include <project_vertex>', `#include <project_vertex>
         { vec4 q = vec4(transformed, 1.);
         #ifdef USE_INSTANCING
           q = instanceMatrix * q;
         #endif
-        vWp = (modelMatrix * q).xyz; vSn = ${always ? '1.' : 'sn'}; }`);
+        vWp = (modelMatrix * q).xyz; vSn = ${attr ? 'sn' : outside ? '1.' : '0.'}; }`);
     const std = m.isMeshStandardMaterial;
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWp; varying float vSn; uniform float uSnow, uWet;
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWp; varying float vSn; uniform float uSnow, uWet; uniform vec3 uEup, uEdn;
         float wh(vec2 p){ p = fract(p*vec2(.1031,.1030)); p += dot(p, p.yx+33.33); return fract((p.x+p.y)*p.x*7.); }
-        float wn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(wh(i),wh(i+vec2(1,0)),f.x),mix(wh(i+vec2(0,1)),wh(i+vec2(1,1)),f.x),f.y); }`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        float wn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(wh(i),wh(i+vec2(1,0)),f.x),mix(wh(i+vec2(0,1)),wh(i+vec2(1,1)),f.x),f.y); }
+        ${GI_PARS} ${std ? SSR_PARS : ''}`)
+      .replace(/#include <lights_(physical|lambert)_fragment>/, (inc) => `
+        float skirtWet = 0.;
         if (vSn > .5 && (uSnow > .001 || uWet > .001)) {
           float up = inverseTransformDirection(nonPerturbedNormal, viewMatrix).y;
           float nz = wn(vWp.xz*1.3)*.6 + wn(vWp.xz*4.7)*.4;
           float s = smoothstep(.0, .22, up*.95 + nz*.3 - 1.22 + uSnow*.8) * step(.001, uSnow);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.9,.935,.98) * (.93 + nz*.09), s);
+          float fine = wn(vWp.xz*38.);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.76,.81,.88) * (.9 + nz*.09 + fine*.05), s);
           normal = normalize(mix(normal, nonPerturbedNormal, s*.75));
           float w = uWet * smoothstep(.2, .9, up) * (1.-s);
-          diffuseColor.rgb *= 1. - .34*w - .1*uWet;
-          ${std ? 'roughnessFactor = mix(mix(roughnessFactor, .16, w * smoothstep(.35,.7,nz)*.9), .8, s); metalnessFactor *= 1.-s;' : ''}
+          float pud = w * smoothstep(.45,.62,nz);
+          diffuseColor.rgb *= 1. - .36*w - .1*uWet;
+          normal = normalize(mix(normal, nonPerturbedNormal, pud));
+          ${std ? 'roughnessFactor = mix(mix(roughnessFactor, .06, pud), .75 - .35*step(.93, fine), s); metalnessFactor *= 1.-s;' : ''}
+        }
+        ${inc}`)
+      .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+        { vec3 wN = inverseTransformDirection(geometryNormal, viewMatrix);
+          vec3 amb = mix(uEdn, uEup, wN.y*.5+.5); float gw; vec4 gi = giAt(vWp, wN, gw);
+          irradiance = mix(amb, gi.rgb * 1.25 + dot(uEup, vec3(.33)) * vec3(.105, .1, .092), gw);
+          #if defined( RE_IndirectSpecular )
+            float open = mix(1., clamp(gi.a*2.1, 0., 1.), gw);
+            vec3 inner = irradiance * .32;
+            radiance = mix(inner, radiance, open);
+            ${ssr && std ? `if (ssrOn > .5 && material.roughness < .5) {
+              vec3 vw = normalize(vWp - cameraPosition), rf = reflect(vw, wN);
+              if (dot(rf, wN) > .01) { vec4 h = ssrTrace(vWp + wN*.02, rf, material.roughness); radiance = mix(radiance, h.rgb, h.a * smoothstep(.5, .3, material.roughness)); } }` : ''}
+          #endif
         }`);
   };
-  m.customProgramCacheKey = () => 'w' + always + (prev ? prev.key || 'p' : '');
+  m.customProgramCacheKey = () => 'w' + outside + ssr + (prev ? prev.key || 'p' : '');
   return m;
 }
 
@@ -80,7 +100,7 @@ export class Falling {
             w = (e*v.x*(k == 1 ? .8 : .62) + h*v.y) * (k == 1 ? .085 : .17) * s;
             col = k == 1 ? mix(vec3(1.,.8,.87), vec3(1.,.93,.95), f) : mix(mix(vec3(.72,.22,.07), vec3(.9,.5,.1), fract(f*7.)), vec3(.85,.7,.2), step(.72, fract(f*13.))); al = 1.; }
           q = position.xy * 2.; al *= 1. - hid;
-          gl_Position = al < .01 ? vec4(2.,2.,2.,1.) : projectionMatrix * viewMatrix * vec4(p + w, 1.); }`,
+          vec4 vp = viewMatrix * vec4(p + w, 1.); if (-vp.z < 2.2 && k != 5) al = 0.; gl_Position = al < .01 ? vec4(2.,2.,2.,1.) : projectionMatrix * vp; }`,
       fragmentShader: `varying vec2 q; varying vec3 col; varying float al; uniform int k; uniform float lum;
         void main(){ float a = al; float d = length(q); vec3 c = col * (k == 5 ? 1. : lum);
           if (k == 3) a *= 1.-abs(q.x);

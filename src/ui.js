@@ -120,7 +120,8 @@ export class UI {
       const row = (title, list, cur, fn) => el('div', { className: 'amb-row' }, el('span', { textContent: title }), el('div', { className: 'opts' }, ...list.map(([id, n, ic]) => el('button', { html: icon(ic) + n, 'aria-pressed': id === cur, on: { click: () => { fn(id); play('tick'); this.app.touch(); this.changed(); draw(); } } }))));
       const S = { primavera: 'flower', verao: 'sun', outono: 'leaf', inverno: 'snow' }, Wi = { limpo: 'clear', petalas: 'flower', folhas: 'leaf', chuva: 'rain', neve: 'snow', pirilampos: 'spark' };
       p.replaceChildren(
-        row('Hora', [['dia', 'Dia', 'sun'], ['tarde', 'Fim de tarde', 'sunset'], ['noite', 'Noite', 'moon']], w.time, (t) => w.setTime(t)),
+        row('Hora', [['dia', 'Dia', 'sun'], ['tarde', 'Fim de tarde', 'sunset'], ['noite', 'Noite', 'moon']], w.cycle ? '' : w.time, (t) => { w.cycle = false; w.setTime(t); }),
+        el('button', { className: 'tog', style: { width: '100%', marginBottom: '8px' }, 'aria-pressed': !!w.cycle, html: icon('cycle') + 'O dia passa sozinho', on: { click: () => { w.cycle = !w.cycle; if (!w.cycle) w.setTime(w.time); play('tick'); this.app.touch(); draw(); } } }),
         row('Estação', Object.entries(SEASONS).map(([k, n]) => [k, n, S[k]]), w.season, (s) => w.setSeason(s)),
         row('Tempo', Object.entries(WEATHER).map(([k, n]) => [k, n, Wi[k]]), w.weather, (x) => w.setWeather(x)),
       );

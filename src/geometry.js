@@ -69,6 +69,18 @@ export class G {
   glass(fn) { const l = this.lay; this.lay = 'g'; fn(); this.lay = l; return this; }
   glow(fn) { const l = this.lay; this.lay = 'e'; fn(); this.lay = l; return this; }
 
+  // parte articulada: numa peça parada desenha-se no sítio; com 'rig' fica à parte para animar
+  limb(o, fn) {
+    if (!this.rig) { fn(this); return this; }
+    const keep = this.L, a = this.off[3] * RAD, [x, y, z] = o.p, s = Math.sin(a), c = Math.cos(a);
+    this.L = { o: new Layer(), g: new Layer(), e: new Layer() };
+    fn(this);
+    const L = this.L;
+    this.L = keep;
+    this.rig.push({ ...o, p: [this.off[0] + x * c + z * s, this.off[1] + y, this.off[2] - x * s + z * c], L });
+    return this;
+  }
+
   at(x, y, z, ry, fn) {
     const old = this.off;
     const a = old[3] * RAD, s = Math.sin(a), c = Math.cos(a);
@@ -370,10 +382,10 @@ export class G {
     return this;
   }
 
-  build() {
+  build(src = this.L) {
     const out = {};
     for (const k of ['o', 'g', 'e']) {
-      const L = this.L[k];
+      const L = src[k];
       out[k] = L.i.length ? toGeometry(L.p, L.n, L.c, L.i) : null;
       if (out[k] && k === 'o') {
         out[k].setAttribute('duv', new BufferAttribute(new Float32Array(L.t), 2));

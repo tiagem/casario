@@ -12,6 +12,7 @@ Jogo criativo de construção de casas em 3D, para o telemóvel na horizontal. S
 | Ficheiro | Conteúdo |
 | --- | --- |
 | `src/catalog.js` | Móveis, portas, janelas, plantas e vedações, modelados em código |
+| `src/catalog2.js` | Coleções temáticas |
 | `src/materials.js` | Padrões de paredes, chãos e telhados |
 | `src/surfaces.js` | Madeira, tecido, metal e folhas das peças; relva |
 | `src/house.js` | Geometria de paredes, chãos e telhados |
@@ -19,5 +20,9 @@ Jogo criativo de construção de casas em 3D, para o telemóvel na horizontal. S
 | `src/world.js` | Cena 3D, luz e câmara |
 | `src/tools.js`, `src/ui.js` | Gestos e interface |
 | `src/walk.js` | Visita a pé |
+| `src/terrain.js`, `src/weather.js` | Relevo, estações, neve, chuva e folhas |
+| `src/gi-worker.js`, `src/gi.js` | Iluminação global por traçado de raios |
+| `src/post.js`, `src/shading.js` | Reflexos no ecrã, oclusão ambiente, brilho e cor |
+| `src/life.js` | Animais, máquinas, partículas, gravidade e bolas |
 
 Inclui three.js (MIT), ícones Lucide (ISC) e a fonte Bricolage Grotesque (OFL).

@@ -1,7 +1,7 @@
 // Padrões procedimentais. Um material é "padrao:cor1:cor2".
-import { CanvasTexture, RepeatWrapping, SRGBColorSpace, MeshStandardMaterial } from '../vendor/three.min.js';
+import { CanvasTexture, RepeatWrapping, SRGBColorSpace, MeshStandardMaterial, DoubleSide } from '../vendor/three.min.js';
 import { shade, rng } from './geometry.js';
-import { weatherize } from './weather.js';
+import { weatherize, ENV } from './weather.js';
 
 export const PALETTE = [
   '#ffffff', '#f3efe6', '#e2d8c5', '#c9b99c', '#a58d6b', '#8a5a34', '#5d3b24', '#33251c',
@@ -416,10 +416,13 @@ const canvasFor = (mat, px, { height, plain } = {}) => {
   if (plain) return cv;
   x.setTransform(1, 0, 0, 1, 0, 0);
   const n = noiseField(), im = x.getImageData(0, 0, cv.width, cv.height), d = im.data;
+  // sujidade e sombra acumuladas nas juntas, tiradas do próprio mapa de relevo
+  let cav = null;
+  if (!height && f.h && (f.b ?? 0) > 1.4) { const c2 = canvasFor(matOf(p.id), px, { height: true }); cav = c2.getContext('2d').getImageData(0, 0, c2.width, c2.height).data; }
   const amp = height ? 0.3 : (f.w ?? 0.08) * 2, w = cv.width, h = cv.height, rep = Math.max(1, Math.round(h / w));
   for (let y = 0; y < h; y++) for (let i = 0; i < w; i++) {
     const o = (y * w + i) * 4;
-    const v = 1 + n[(Math.floor((i * N) / w) % N) + (Math.floor((y * N * rep) / h) % N) * N] * amp;
+    const v = (cav ? 0.7 + 0.3 * Math.min(1, cav[o] / 150) : 1) * (1 + n[(Math.floor((i * N) / w) % N) + (Math.floor((y * N * rep) / h) % N) * N] * amp);
     d[o] *= v; d[o + 1] *= v; d[o + 2] *= v;
   }
   x.putImageData(im, 0, 0);
@@ -429,8 +432,36 @@ const canvasFor = (mat, px, { height, plain } = {}) => {
 const wrap = (t, srgb) => {
   t.wrapS = t.wrapT = RepeatWrapping;
   if (srgb) t.colorSpace = SRGBColorSpace;
-  t.anisotropy = 8;
+  t.anisotropy = 16;
   return t;
+};
+// Relevo: o raio de visão entra na textura (oclusão de paralaxe) e as juntas ficam mais baças
+const relief = (deep) => {
+  const f = (sh) => {
+    sh.uniforms.uDeep = { value: deep };
+    sh.uniforms.uPom = ENV.pom;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uDeep, uPom;')
+      .replace('#include <map_fragment>', `
+        vec2 pUv = vMapUv, dX = dFdx(vMapUv), dY = dFdy(vMapUv); float hh = 1.;
+        if (uDeep > 0. && uPom > .5 && vViewPosition.z < 14.) {
+          vec3 N = normalize(vNormal), V = normalize(vViewPosition), p1 = dFdx(-vViewPosition), p2 = dFdy(-vViewPosition), a = cross(p2, N), b = cross(N, p1);
+          float det = dot(p1, a); vec3 gu = (a * dX.x + b * dY.x) / det, gv = (a * dX.y + b * dY.y) / det;
+          float k = uDeep * smoothstep(14., 8., vViewPosition.z) / max(.22, dot(V, N)); vec2 stp = -vec2(dot(V, gu), dot(V, gv)) * k / 12.;
+          float lay = 1., h = textureGrad(bumpMap, pUv, dX, dY).r, ph = h, pl = 1.;
+          for (int i = 0; i < 12; i++) { if (h >= lay) break; pl = lay; ph = h; lay -= 1. / 12.; pUv += stp; h = textureGrad(bumpMap, pUv, dX, dY).r; }
+          float d1 = h - lay, d0 = pl - ph; pUv -= stp * clamp(d1 / max(1e-4, d1 + d0), 0., 1.);
+        }
+        hh = textureGrad(bumpMap, pUv, dX, dY).r;
+        float mic = textureGrad(bumpMap, pUv * 5.17 + .37, dX * 5.17, dY * 5.17).r;
+        diffuseColor *= textureGrad(map, pUv, dX, dY); diffuseColor.rgb *= .955 + mic * .09;`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(min(1., roughness + .4), roughness, smoothstep(.22, .55, hh)) + (mic - .6) * .12; roughnessFactor = clamp(roughnessFactor, .04, 1.);')
+      .replace('#include <normal_fragment_maps>', `{ float s = bumpScale; vec2 g = vec2(textureGrad(bumpMap, pUv + dX, dX, dY).r - hh, textureGrad(bumpMap, pUv + dY, dX, dY).r - hh) * s;
+        g += vec2(textureGrad(bumpMap, (pUv + dX) * 5.17 + .37, dX * 5.17, dY * 5.17).r - mic, textureGrad(bumpMap, (pUv + dY) * 5.17 + .37, dX * 5.17, dY * 5.17).r - mic) * s * .22;
+        normal = perturbNormalArb(-vViewPosition, normal, g, faceDirection); }`);
+  };
+  f.key = 'relevo';
+  return f;
 };
 const heights = new Map(); // um mapa de relevo por padrão, seja qual for a cor
 const mats = new Map();
@@ -440,8 +471,9 @@ export function material(mat) {
     const { p } = parseMat(mat), f = FIN[p.id] || {};
     const px = p.id === 'liso' || p.id === 'telhaliso' ? 256 : 512;
     if (!heights.has(p.id)) heights.set(p.id, wrap(new CanvasTexture(canvasFor(matOf(p.id), px, { height: true }))));
-    m = new MeshStandardMaterial({ map: wrap(new CanvasTexture(canvasFor(mat, px)), true), bumpMap: heights.get(p.id), bumpScale: f.b ?? 1, roughness: f.r ?? 0.8, metalness: f.m || 0, vertexColors: true });
-    weatherize(m);
+    m = new MeshStandardMaterial({ map: wrap(new CanvasTexture(canvasFor(mat, px)), true), bumpMap: heights.get(p.id), bumpScale: f.b ?? 1, roughness: f.r ?? 0.8, metalness: f.m || 0, vertexColors: true, shadowSide: DoubleSide });
+    const deep = (f.b ?? 0) >= 4.5 ? 0.012 + (f.b - 4.5) * 0.004 : (f.b ?? 0) >= 2.4 && f.r < 0.7 ? 0.004 : 0;
+    weatherize(m, { prev: relief(deep) });
     m.userData.mat = mat;
     mats.set(mat, m);
   }

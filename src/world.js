@@ -4,17 +4,25 @@ import { Buckets, CEIL, LH, FT, CUT_H, HALF_H, TH, buildWalls, buildFloors, buil
 import { computeRooms, roomAt } from './rooms.js';
 import { wk, fk, parseKey } from './store.js';
 import { material, pruneMaterials } from './materials.js';
-import { ITEMS, OPENS, FENCES, geometryOf, defOf } from './catalog.js';
+import { ITEMS, OPENS, FENCES, geometryOf, rigOf, defOf } from './catalog.js';
+import { Life } from './life.js';
+import { Tracer } from './gi.js';
+import { Post } from './post.js';
+import { GI, SSR } from './shading.js';
 import { Terrain, LAKE } from './terrain.js';
 import { ENV, TYPICAL, AUTUMN, Falling, weatherize } from './weather.js';
 import { rng, shade, toGeometry } from './geometry.js';
 import { pieceMaterial, blobTexture, edgeTexture, Grass } from './surfaces.js';
 
+// Quadros da luz ao longo do dia; as horas intermédias misturam os vizinhos.
 const TIMES = {
-  dia: { top: '#4f9fe0', hor: '#d9eef7', hill: '#9fc79a', sun: '#fff1d6', si: 3.1, hs: '#d6eaff', hg: '#c2b48c', hi: 0.62, env: 0.55, cloud: 0.85, dir: [-0.55, 1, 0.5], glow: 0.55, lamp: 0, star: 0 },
-  tarde: { top: '#5d6fb3', hor: '#ffc48a', hill: '#8f8f8a', sun: '#ffbf86', si: 3.1, hs: '#ffd2bd', hg: '#8a7a70', hi: 0.55, env: 0.55, cloud: 0.7, dir: [-0.9, 0.55, 0.35], glow: 0.9, lamp: 0.6, star: 0 },
-  noite: { top: '#0b1430', hor: '#2c4374', hill: '#1b2c46', sun: '#9db8ff', si: 0.7, hs: '#6f8bd0', hg: '#2c3a4d', hi: 0.62, env: 0.6, cloud: 0.12, dir: [0.5, 1, 0.35], glow: 1.35, lamp: 1, star: 1 },
+  dia: { top: '#3f8fe0', hor: '#cfe6f4', hill: '#9fc79a', sun: '#ffefcf', si: 4.2, sky: 1.15, dir: [-0.55, 1, 0.5], glow: 0.55, lamp: 0, star: 0, env: 0.75, cloud: 0.9, ex: 0.82, sat: 1.1, lift: '#000000', shaft: 0.35 },
+  tarde: { top: '#5a6cb8', hor: '#ffb274', hill: '#8f8078', sun: '#ff9a4a', si: 4.4, sky: 1.25, dir: [-0.94, 0.34, 0.4], glow: 1.1, lamp: 0.45, star: 0, env: 0.7, cloud: 0.8, ex: 0.88, sat: 1.14, lift: '#0a0410', shaft: 0.9 },
+  noite: { top: '#0b1430', hor: '#25386a', hill: '#16243c', sun: '#9db8ff', si: 0.42, sky: 2.3, dir: [0.5, 1, 0.35], glow: 1.9, lamp: 1, star: 1, env: 0.5, cloud: 0.12, ex: 1.05, sat: 1.12, lift: '#02040c', shaft: 0 },
 };
+const HOURS = [[0, 'noite'], [5.2, 'noite'], [7, 'tarde'], [9.5, 'dia'], [16.5, 'dia'], [19, 'tarde'], [21, 'noite'], [24, 'noite']];
+const AT = { dia: 13, tarde: 19, noite: 23 };
+const COLS = ['top', 'hor', 'hill', 'sun', 'lift'], NUMS = ['si', 'sky', 'glow', 'lamp', 'star', 'env', 'cloud', 'ex', 'sat', 'shaft'];
 const LAMPS = 6;
 const _m = new T.Matrix4();
 const _q = new T.Quaternion();
@@ -45,6 +53,9 @@ export class World {
     this.padLeft = 0;
 
     const r = (this.renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true, stencil: true, powerPreference: 'high-performance' }));
+    this.quality = 'alto';
+    this.post = new Post(r);
+    this.exposure = 1;
     r.shadowMap.enabled = true;
     r.shadowMap.type = T.PCFShadowMap;
     r.shadowMap.autoUpdate = false;
@@ -70,7 +81,7 @@ export class World {
     this.mats = {
       o: pieceMaterial(),
       out: pieceMaterial(true),
-      g: new T.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.3, depthWrite: false, roughness: 0.04, metalness: 0.1 }),
+      g: new T.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.24, depthWrite: false, roughness: 0.03, metalness: 0.1, envMapIntensity: 0.55 }),
       e: new T.MeshLambertMaterial({ vertexColors: true, emissive: '#ffffff', emissiveIntensity: 0.3 }),
     };
     this.mats.e.onBeforeCompile = (sh) => { // brilho com a cor do vértice
@@ -82,7 +93,7 @@ export class World {
     this.blobMat.map = blobTexture();
     this.blobMat.opacity = 0.42;
     this.blobGeo = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-    this.ceilMat = new T.MeshLambertMaterial({ color: '#fbfaf7', vertexColors: true, emissive: '#f2efe9' }); // tetos recebem luz refletida
+    this.ceilMat = weatherize(new T.MeshStandardMaterial({ color: '#f6f3ee', vertexColors: true, roughness: 0.95 }), { outside: 0, ssr: false });
     this.waterMat = new T.MeshStandardMaterial({ color: '#46b4d2', transparent: true, opacity: 0.6, roughness: 0.07, metalness: 0.05, emissive: '#1a6f8f', emissiveIntensity: 0.2 });
     this.waterT = { value: 0 };
     this.waterMat.onBeforeCompile = (sh) => { // ondulação
@@ -113,6 +124,10 @@ export class World {
     this.overlay = new T.Group(); // pré-visualizações e seleção
     s.add(this.roofGroup, this.overlay);
     this.ray = new T.Raycaster();
+    this.tracer = new Tracer(this);
+    this.lifts = new Map();
+    this.ambient = new T.Color(1, 1, 1);
+    this.life = new Life(this);
     this.setTime('dia');
     this.resize();
   }
@@ -121,17 +136,18 @@ export class World {
   _sky() {
     this.skyMat = new T.ShaderMaterial({
       side: T.BackSide, depthWrite: false, depthTest: false, fog: false, toneMapped: false,
-      uniforms: { top: { value: new T.Color() }, hor: { value: new T.Color() }, hill: { value: new T.Color() }, star: { value: 0 }, cloud: { value: 0 } },
+      uniforms: { top: { value: new T.Color() }, hor: { value: new T.Color() }, hill: { value: new T.Color() }, star: { value: 0 }, cloud: { value: 0 }, sunD: { value: new T.Vector3(0, 1, 0) }, sunC: { value: new T.Color() }, t: ENV.t },
       vertexShader: 'varying vec3 d; void main(){ d = position; vec4 p = projectionMatrix * vec4(mat3(modelViewMatrix) * position, 1.); gl_Position = p.xyww; }',
-      fragmentShader: `varying vec3 d; uniform vec3 top, hor, hill; uniform float star, cloud;
+      fragmentShader: `varying vec3 d; uniform vec3 top, hor, hill, sunD, sunC; uniform float star, cloud, t;
         float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
         float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1.,0.)),f.x),mix(h(i+vec2(0.,1.)),h(i+vec2(1.,1.)),f.x),f.y); }
         float fbm(vec2 p){ float s=0., q=.5; for(int i=0;i<5;i++){ s+=q*vn(p); p=p*2.03+7.1; q*=.5; } return s; }
         void main(){ vec3 n = normalize(d); float a = atan(n.z, n.x);
-          vec3 c = mix(hor, top, smoothstep(0., .55, n.y));
+          vec3 c = mix(hor, top, smoothstep(0., .55, n.y)); float sd = max(0., dot(n, sunD));
+          c += sunC * (pow(sd, 900.) * (star > .5 ? 1.6 : 14.) + pow(sd, 60.) * .28 * (1.-star) + pow(sd, 8.) * .1 * (1.-star)) * (1. - cloud*.15);
           if (star > 0.) { vec2 g = vec2(a*38., n.y*46.); vec2 i = floor(g); float s = h(i); vec2 o = vec2(h(i+3.), h(i+7.))*.6+.2;
             c += star * step(.9, s) * smoothstep(.09, .0, length(fract(g)-o)) * smoothstep(.04,.3,n.y); }
-          if (n.y > .02) { vec2 p = n.xz / (n.y + .16) * 1.15; float f = fbm(p + 3.); float m = smoothstep(.5, .74, f) * smoothstep(.02, .2, n.y);
+          if (n.y > .02) { vec2 p = n.xz / (n.y + .16) * 1.15 + vec2(t*.006, t*.0025); float f = fbm(p + 3.); float m = smoothstep(.5, .74, f) * smoothstep(.02, .2, n.y);
             float lit = smoothstep(.9, .35, fbm(p * 1.02 + vec2(3.12, 2.94))); c = mix(c, mix(mix(hor, top, .35), vec3(1.) * max(hor.r, .2) * 1.05 + hor * .1, lit), m * cloud); }
           float h1 = .035 + .018*sin(a*3.+1.) + .012*sin(a*7.) + .006*sin(a*17.);
           float h2 = .018 + .012*sin(a*4.+4.) + .008*sin(a*9.+2.);
@@ -152,7 +168,7 @@ export class World {
     const cv = document.createElement('canvas');
     cv.width = cv.height = 512;
     const x = cv.getContext('2d');
-    const base = '#83ad5c';
+    const base = '#7b9658';
     x.fillStyle = shade(base, 0.86);
     x.fillRect(0, 0, 512, 512);
     const R = rng(77);
@@ -183,9 +199,9 @@ export class World {
         .replace('#include <map_fragment>', '#include <map_fragment>\nfloat pn = nn(vW*.09)*.65 + nn(vW*.31)*.35; diffuseColor.rgb *= mix(vec3(.74,.86,.74), vec3(1.2,1.09,.92), pn) * (.88 + .24 * nn(vW * 1.7)) * uTint;\nfloat det = nn(vW*2.3)*.6 + nn(vW*7.)*.4; float steep = smoothstep(.84, .66, vS.x + (det-.5)*.16); diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.19,.135,.085), vec3(.36,.33,.29), smoothstep(.35,.65,det)), steep); float shore = smoothstep(-.12, -.34, vS.y + (det-.5)*.12); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.55,.45,.28) * (.8+det*.4) * mix(1., .55, smoothstep(-.4,-1.8,vS.y)), shore);');
     };
     prep.key = 'chao';
-    weatherize(m, { always: true, prev: prep });
+    weatherize(m, { outside: 1, prev: prep });
     this.hillMat = new T.MeshLambertMaterial({ map: t, bumpMap: t, bumpScale: 4 });
-    weatherize(this.hillMat, { always: true, prev: prep });
+    weatherize(this.hillMat, { outside: 1, prev: prep });
     this.ground = new T.Mesh(new T.PlaneGeometry(size, size).rotateX(-Math.PI / 2), m);
     this.ground.receiveShadow = true;
     this.ground.renderOrder = -1;
@@ -209,41 +225,76 @@ export class World {
 
   setTime(t) {
     this.time = t;
-    const o = TIMES[t];
-    // céu carregado quando chove ou neva
-    const g = { chuva: 0.6, neve: 0.75 }[this.weather] || 0, grey = new T.Color(t === 'noite' ? '#1c2436' : t === 'tarde' ? '#b3a5a8' : '#c3ccd4');
-    this.skyMat.uniforms.top.value.set(o.top).lerp(grey, g * 0.9);
-    this.skyMat.uniforms.hor.value.set(o.hor).lerp(grey, g * 0.6);
-    this.skyMat.uniforms.hill.value.set(o.hill).lerp(new T.Color(this.season === 'inverno' ? '#e8eff6' : this.season === 'outono' ? '#b98a52' : o.hill), t === 'noite' ? 0.15 : 0.7);
-    this.fall.u.lum.value = { dia: 1, tarde: 0.85, noite: 0.4 }[t];
-    this.skyMat.uniforms.star.value = o.star;
-    this.scene.fog.color.copy(this.skyMat.uniforms.hor.value).lerp(this.skyMat.uniforms.hill.value, 0.35);
-    this.scene.fog.near = 90 - g * 40;
-    this.scene.fog.far = 330 - g * 150;
-    this.sun.color.set(o.sun);
-    this.sun.intensity = o.si * (1 - g * 0.55);
-    this.sunDir = new T.Vector3(...o.dir).normalize();
-    this.hemi.color.set(o.hs);
-    this.hemi.groundColor.set(o.hg);
-    this.hemi.intensity = o.hi * (1 + g * 0.45);
+    this.setHour(AT[t]);
+  }
+
+  // mistura os quadros de luz para uma hora qualquer (0-24)
+  setHour(h, cycle) {
+    this.hour = ((h % 24) + 24) % 24;
+    let i = 0;
+    while (i < HOURS.length - 2 && this.hour >= HOURS[i + 1][0]) i++;
+    const [h0, n0] = HOURS[i], [h1, n1] = HOURS[i + 1], k0 = Math.max(0, Math.min(1, (this.hour - h0) / (h1 - h0))), k = k0 * k0 * (3 - 2 * k0), A = TIMES[n0], B = TIMES[n1];
+    const o = (this.now = { key: k > 0.5 ? n1 : n0 });
+    for (const c of COLS) o[c] = new T.Color(A[c]).lerp(new T.Color(B[c]), k);
+    for (const n of NUMS) o[n] = A[n] + (B[n] - A[n]) * k;
+    if (cycle) { // o sol atravessa mesmo o céu; à noite é a lua que o faz
+      const day = this.hour > 6 && this.hour < 20, f = day ? (this.hour - 6) / 14 : ((this.hour + 4) % 24) / 10, a = f * Math.PI;
+      o.dir = [-Math.cos(a) * 1.05, Math.max(0.16, Math.sin(a)), 0.45];
+      o.si *= Math.min(1, Math.sin(a) * 5);
+      this.time = o.key;
+    } else o.dir = TIMES[this.time].dir;
+    const night = o.star, rain = { chuva: 0.6, neve: 0.7 }[this.weather] || 0, grey = new T.Color('#c3ccd4').lerp(new T.Color('#1c2436'), night);
+    this.gloom = rain;
+    const u = this.skyMat.uniforms;
+    u.top.value.copy(o.top).lerp(grey, rain * 0.9);
+    u.hor.value.copy(o.hor).lerp(grey, rain * 0.6);
+    u.hill.value.copy(o.hill).lerp(new T.Color(this.season === 'inverno' ? '#e8eff6' : this.season === 'outono' ? '#b98a52' : '#9fc79a'), 0.7 * (1 - night * 0.85));
+    if (this.season !== 'inverno' && this.season !== 'outono') u.hill.value.copy(o.hill);
+    u.star.value = night;
+    u.cloud.value = Math.min(1, o.cloud * (1 + rain));
+    u.sunD.value.set(...o.dir).normalize();
+    u.sunC.value.copy(o.sun).multiplyScalar(night > 0.5 ? 1.2 : 1);
+    this.fall.u.lum.value = 1 - night * 0.6;
+    this.scene.fog.color.copy(u.hor.value).lerp(u.hill.value, 0.35);
+    this.scene.fog.near = 90 - rain * 40;
+    this.scene.fog.far = 330 - rain * 150;
+    this.sun.color.copy(o.sun);
+    this.sun.intensity = o.si * (1 - rain * 0.62);
+    this.sunDir = u.sunD.value.clone();
+    this.hemi.intensity = 0; // a luz ambiente vem do traçador de raios
     this.mats.e.emissiveIntensity = o.glow;
-    this.skyMat.uniforms.cloud.value = Math.min(1, o.cloud * (1 + g));
-    this.scene.environment = this._env(t);
+    this.waterMat.emissiveIntensity = night > 0.5 ? 0.9 : 0.12;
+    this.lakeMat.emissiveIntensity = night > 0.5 ? 0.25 : 0.1;
+    this.scene.environment = this._env(o.key);
     this.scene.environmentIntensity = o.env;
-    this.ceilMat.emissiveIntensity = { dia: 0.42, tarde: 0.26, noite: 0.1 }[t];
-    this.waterMat.emissiveIntensity = t === 'noite' ? 0.9 : 0.25;
-    for (const l of this.lamps) {
-      if (o.lamp) this.scene.add(l);
-      else this.scene.remove(l);
-    }
+    const E = this.lightState();
+    ENV.eUp.value.setRGB(...E.outdoor);
+    ENV.eDn.value.setRGB(...E.down);
+    this.ambient.setRGB(...E.outdoor.map((v, i) => v * 0.3 + E.sunCol[i] * 0.16));
+    for (const l of this.lamps) { if (o.lamp > 0.02) this.scene.add(l); else this.scene.remove(l); }
     this.shadowKey = '';
+    this.lampKey = '';
+    if (!cycle || !this.lastBake || performance.now() - this.lastBake > 3500) { this.lastBake = performance.now(); this.tracer?.later(cycle ? 0 : 60); }
     this.invalidate();
+  }
+
+  // luz do momento, em unidades lineares, para o traçador
+  lightState() {
+    const o = this.now, u = this.skyMat.uniforms, k = o.sky * (1 + this.gloom * 0.25), sc = (c, m) => [c.r * m, c.g * m, c.b * m];
+    // a luz do céu é menos saturada do que o céu parece
+    const soft = (c, w) => { const g = c[0] * 0.25 + c[1] * 0.55 + c[2] * 0.2; return c.map((v) => v + (g - v) * w); };
+    const top = soft(sc(u.top.value, k), 0.55), hor = soft(sc(u.hor.value, k), 0.35), sunCol = sc(this.sun.color, this.sun.intensity);
+    const outdoor = [0, 0, 0];
+    for (let i = 0; i < 40; i++) { const y = (i + 0.5) / 40, t = Math.min(1, y / 0.6); for (let c = 0; c < 3; c++) outdoor[c] += ((hor[c] + (top[c] - hor[c]) * t) * y * 2 * Math.PI) / 40; }
+    const g = this.snowT > 0.5 ? [0.8, 0.84, 0.9] : [0.16, 0.27, 0.09], sy = Math.max(0, this.sunDir.y);
+    const down = g.map((v, c) => v * (outdoor[c] + sunCol[c] * sy) * 0.8);
+    return { sun: this.sunDir.toArray(), sunCol, sunOn: this.sun.intensity > 0.05, skyTop: top, skyHor: hor, outdoor, down, lamp: o.lamp };
   }
 
   // ---------------------------------------------------------------- estações
   setSeason(s, weather = TYPICAL[s], instant) {
     this.season = s;
-    ENV.tint.value.set({ primavera: '#f2fff0', verao: '#ffffff', outono: '#ffe3a6', inverno: '#e9e2c8' }[s]);
+    ENV.tint.value.set({ primavera: '#f2fff0', verao: '#ffffff', outono: '#f4d6ac', inverno: '#e9e2c8' }[s]);
     if (s === 'outono') ENV.tint.value.multiplyScalar(1.05);
     for (const g of [this.grass, this.litter.folhas]) g.key = '';
     this.grass.mesh.material.color.copy(ENV.tint.value);
@@ -254,6 +305,7 @@ export class World {
     this.weather = w;
     this.snowT = this.season === 'inverno' ? 1 : w === 'neve' ? 0.62 : 0;
     this.wetT = w === 'chuva' ? 1 : 0;
+    ENV.wind.value = { chuva: 1.7, folhas: 1.5, neve: 1.1, petalas: 1.1 }[w] || 0.8;
     if (instant) { ENV.snow.value = this.snowT; ENV.wet.value = this.wetT; }
     this.fall.set(w);
     this.fall.key = '';
@@ -343,7 +395,7 @@ export class World {
   // reflexos: um céu simples com janelas de luz, convertido uma vez por hora do dia
   _env(t) {
     if (this.envs[t]) return this.envs[t].texture;
-    const o = TIMES[t], s = new T.Scene(), n = t === 'noite';
+    const o = { hg: { dia: '#8a8460', tarde: '#8a7a70', noite: '#2c3a4d' }[t], ...TIMES[t] }, s = new T.Scene(), n = t === 'noite';
     const mat = new T.ShaderMaterial({
       side: T.BackSide, uniforms: { a: { value: new T.Color(o.top) }, b: { value: new T.Color(o.hor) }, c: { value: new T.Color(o.hg) } },
       vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
@@ -457,11 +509,16 @@ export class World {
     }
     if (all || d.roofs.size) this._roofs();
     this.roofGroup.visible = this.roofsShown;
+    if (all || d.opens.size) this.passIdx = null;
+    if (all) this.life.last = new Map();
+    if (!this.store.tx && !this.walking) this.life.settle();
+    this.life.emitters();
     for (const m of this.roofGroup.children) m.visible = m.userData.l <= this.maxShown;
     if (all || d.floors.has(0)) this.floorStamp = (this.floorStamp || 0) + 1;
     if (all) this._prune();
     this.lampKey = '';
     this.shadows();
+    if (!this.store.tx && (all || viewChanged || ['walls', 'floors', 'opens', 'roofs'].some((c) => d[c].size) || (d.objs.size && this.now.lamp > 0.02))) this.tracer?.later();
   }
 
   _dropLevel(l) {
@@ -588,7 +645,7 @@ export class World {
   }
 
   _objs(G) {
-    const groups = new Map();
+    const groups = new Map(), want = new Map();
     const add = (coll, id, def, colors, m, roof, out) => {
       const geo = geometryOf(def, this.seasonal(def, colors, id, out), this.walking, !!(out && def.dec && this.season === 'inverno'));
       const k = (roof ? 'r' : '') + (out ? 'x' : '') + geo.key;
@@ -599,12 +656,14 @@ export class World {
       e.sig += id + m.elements.map((q) => q.toFixed(3)).join();
     };
     for (const coll of ['objs', 'opens']) for (const [id, v] of this.store[coll]) {
-      if (v.l !== G.l || this.hidden.has(coll + ':' + id)) continue;
+      if (v.l !== G.l || this.hidden.has(coll + ':' + id) || this.lifts.has(coll + ':' + id)) continue;
       const def = defOf(coll, v);
       if (!def || this.hiddenByCut(coll, v, G) || (coll === 'objs' && this.hiddenCeil(v, G))) continue;
-      const p = coll === 'objs' ? v : null;
-      add(coll, id, def, v.c, this.matrixOf(coll, v), def.roof, p ? def.roof || (def.mount !== 'ceil' && def.mount !== 'wall' && !this.dry(v.l, p.x, p.z)) : false);
+      const p = coll === 'objs' ? v : null, out = p ? def.roof || (def.mount !== 'ceil' && def.mount !== 'wall' && !this.dry(v.l, p.x, p.z)) : false;
+      if (this.life.rigged(coll, v) && rigOf(def, v.c).limbs.length) { want.set(coll + ':' + id, { coll, id, v, def, colors: v.c, out, l: G.l, visible: G.l <= this.maxShown }); continue; }
+      add(coll, id, def, v.c, this.matrixOf(coll, v), def.roof, out);
     }
+    this.life.level(G.l, want);
     this._blobs(G);
     const pre = G.l + ',';
     for (const [k, w] of this.store.walls) {
@@ -657,6 +716,33 @@ export class World {
     return new T.Matrix4().compose(_v.set(p.x, p.y + 0.024, p.z), _q, new T.Vector3(def.s[0] * k + e, 1, def.s[1] * k + e));
   }
 
+  // peça a cair: sai do conjunto e desenha-se à parte até pousar
+  liftKey(k, h, done) {
+    const [coll, id] = k.split(':'), v = this.store[coll].get(id);
+    let e = this.lifts.get(k);
+    if (this.hidden.has(k)) { this.onlift?.(h); this.shadows(); if (!e) return; }
+    if (done || !v || this.hidden.has(k)) { if (e) { this.scene.remove(e.g); this.lifts.delete(k); if (v) this._objs(this.lvl(v.l)); } this.shadows(); return; }
+    if (!e) {
+      const g = this.meshOf(ITEMS[v.t], v.c);
+      this.matrixOf(coll, v).decompose(g.position, g.quaternion, g.scale);
+      this.scene.add(g);
+      this.lifts.set(k, (e = { g, y: g.position.y }));
+      this._objs(this.lvl(v.l));
+    }
+    e.g.position.y = e.y + h;
+    this.shadows();
+  }
+
+  get wind() { return ENV.wind.value; }
+  // porta ou passagem numa parede, para os animais poderem entrar
+  doorAt(k, u) {
+    if (!this.passIdx) {
+      this.passIdx = new Map();
+      for (const o of this.store.opens.values()) { const d = OPENS[o.t]; if (d?.pass) for (const e of openEdges(o)) this.passIdx.set(e, [...(this.passIdx.get(e) || []), [o.u - d.w / 2 + 0.16, o.u + d.w / 2 - 0.16]]); }
+    }
+    return this.passIdx.get(k)?.some(([a, b]) => u > a && u < b);
+  }
+
   // malha avulsa (seleção, arrasto)
   meshOf(def, colors) {
     const g = new T.Group();
@@ -699,6 +785,13 @@ export class World {
     if (moving) this.need = true;
     this.sync();
     this._settle(dt);
+    this._adapt(dt);
+    this.life.tick(dt);
+    // as sombras seguem quem se mexe
+    if (this.life.on && this.life.actors.size && (this.shT = (this.shT || 0) + 1) % (this.quality === 'maximo' ? 3 : 8) === 0) this.renderer.shadowMap.needsUpdate = true;
+    // a cena está viva: em repouso, cerca de 30 imagens por segundo
+    if (this.quality !== 'leve' && !this.need && (this.idleT = (this.idleT || 0) + dt) > 0.03) { this.idleT = 0; this.need = true; }
+    this.moving = moving;
     // com neve ou folhas a cair basta metade dos fotogramas
     if (this.fall.on && !this.need && (this.fallT = (this.fallT || 0) + dt) > 0.03) { this.fallT = 0; this.need = true; }
     if (!this.need) return false;
@@ -734,13 +827,14 @@ export class World {
       this.renderer.shadowMap.needsUpdate = true;
     }
     this._lamps();
-    this.waterT.value = performance.now() / 1000;
+    ENV.t.value = this.waterT.value = (performance.now() / 1000) % 3600;
     const busy = (x, z) => this.store.floors.has(fk(0, Math.floor(x), Math.floor(z))) || (this.lakes && this.terrain.at(x, z) < LAKE + 0.1);
     const gy = (x, z) => this.terrain.at(x, z), gd = this.walking ? 8 : c.dist, inv = this.snowT > 0.5;
     this.grass.update(c.x, c.z, gd, busy, this.floorStamp, !this.light, gy, inv ? 0.25 : 1);
     this.litter.folhas.update(c.x, c.z, gd, busy, this.floorStamp, this.season === 'outono' && !inv, gy);
     this.litter.flores.update(c.x, c.z, gd, busy, this.floorStamp, this.season === 'primavera' && !inv, gy);
     this.camera.updateMatrixWorld();
+    for (const l of this.lamps) if (l.userData.fire) { const t = ENV.t.value * 9 + l.userData.fire * 7; l.intensity = l.userData.base * (0.86 + Math.sin(t) * 0.07 + Math.sin(t * 2.7) * 0.05 + Math.sin(t * 0.63) * 0.06); }
     this.fall.update(this, c, c.dist, (x, z) => this.cover?.get(x + ',' + z) || 0, this.coverStamp);
     if (this.grid.visible) {
       this.grid.position.set(Math.round(c.x), this.level * LH + (this.level ? FT : 0.012) + 0.008, Math.round(c.z));
@@ -751,7 +845,7 @@ export class World {
 
   // só os candeeiros mais próximos iluminam a sério
   _lamps() {
-    const k0 = TIMES[this.time].lamp;
+    const k0 = this.now.lamp;
     if (!k0) return;
     const c = this.cam;
     const key = [Math.round(c.x), Math.round(c.y), Math.round(c.z), this.time, this.lastView].join();
@@ -768,13 +862,51 @@ export class World {
     L.sort((a, b) => a[0] - b[0]);
     this.lamps.forEach((l, i) => {
       const q = L[i];
-      l.intensity = q ? q[4] * 9 * k0 : 0;
+      l.userData.base = l.intensity = q ? q[4] * 3.4 * k0 : 0;
+      l.userData.fire = q && /^#ff[89a]/.test(q[5]) ? i + 1 : 0;
       if (q) { l.position.set(q[1], q[2], q[3]); l.color.set(q[5]); }
     });
   }
 
   render() {
-    this.renderer.render(this.scene, this.camera);
+    const q = this.quality, o = this.now;
+    if (q === 'leve') { SSR.on.value = 0; this.renderer.render(this.scene, this.camera); return; }
+    const c = this.renderer.getDrawingBufferSize(new T.Vector2());
+    this.post.size(c.x, c.y, q === 'maximo' ? 4 : 2);
+    const s = this.camera.position.clone().addScaledVector(this.sunDir, 200).project(this.camera), f = new T.Vector3();
+    this.camera.getWorldDirection(f);
+    const face = Math.max(0, f.dot(this.sunDir));
+    this.post.render(this.scene, this.camera, {
+      ao: true, ssr: q === 'maximo', walking: this.walking, glow: o.star > 0.5 ? 0.75 : 1.15, ex: o.ex * this.exposure * (1 - ENV.snow.value * 0.3 * (1 - o.star)), sat: o.sat - this.gloom * 0.12, lift: o.lift,
+      shaft: s.z < 1 && face > 0.2 ? o.shaft * (1 - this.gloom) * face : 0, sunp: new T.Vector2(s.x * 0.5 + 0.5, s.y * 0.5 + 0.5), sunc: this.sun.color, moving: this.moving,
+    });
+  }
+
+  setQuality(q) {
+    this.quality = q;
+    const alive = q !== 'leve';
+    if (this.life.on !== alive) { this.life.on = alive; this.store.markAll(); }
+    ENV.pom.value = q === 'maximo' ? 1 : 0;
+    this.light = q === 'leve';
+    const m = q === 'maximo' ? 4096 : q === 'leve' ? 1024 : 2048;
+    if (this.sun.shadow.mapSize.x !== m) { this.sun.shadow.mapSize.set(m, m); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
+    this.dpr = Math.min(window.devicePixelRatio || 1, q === 'maximo' ? 2 : q === 'alto' ? 1.75 : 1.25);
+    if (q === 'leve') this.post.free(), (this.post.key = '');
+    this.grass.key = '';
+    this.shadowKey = '';
+    this.resize();
+    this.shadows();
+  }
+
+  // os olhos habituam-se à luz da divisão
+  _adapt(dt) {
+    let goal = 1;
+    if (this.walking && this.tracer.pass) {
+      const e = this.tracer.sample(this.camera.position);
+      if (e) goal = Math.max(0.8, Math.min(3, 1.6 / (e * 1.25 + 0.3)));
+    }
+    const d = goal - this.exposure;
+    if (Math.abs(d) > 0.004) { this.exposure += d * Math.min(1, dt * 1.8); this.need = true; }
   }
 
   zoom(f, px, py) {
@@ -842,6 +974,7 @@ export class World {
         if (G.roofObjs.visible) list.push(...G.roofObjs.children);
       }
       if (this.roofGroup.visible) list.push(...this.roofGroup.children.filter((m) => m.visible));
+      this.life.root.traverse((m) => { if (m.isMesh && m.parent.parent && m.userData.kind === 'actor' && (!want.level || m.userData.l === this.level)) list.push(m); });
       list.push(...this.ground3d.children.filter((m) => m.userData.kind === 'terra'));
       const hits = this.ray.intersectObjects(list, false);
       for (const h of hits) {
@@ -852,6 +985,7 @@ export class World {
           const [c, id] = u.ids[h.instanceId].split(':');
           Object.assign(r, { kind: c === 'walls' ? 'fence' : c, id });
         }
+        if (u.kind === 'actor') Object.assign(r, { kind: u.coll, id: u.id });
         if (u.kind === 'wall') Object.assign(r, this.edgeAt(u.l, h.point, r.normal));
         if (want.skip?.(r)) continue;
         return r;
@@ -893,7 +1027,7 @@ export class World {
       this.thumbScene = new T.Scene();
       const s = new T.DirectionalLight('#fff4e0', 2.6);
       s.position.set(-2, 4, 3);
-      this.thumbScene.add(s, new T.HemisphereLight('#ffffff', '#c9cfd6', 1.1));
+      this.thumbScene.add(s, new T.HemisphereLight('#ffffff', '#c9cfd6', 0));
       this.thumbScene.environment = this._env('dia');
       this.thumbScene.environmentIntensity = 0.9;
       this.thumbCam = new T.PerspectiveCamera(22, 1, 0.1, 100);
@@ -912,6 +1046,10 @@ export class World {
     r.setScissor(0, 0, s / pr, s / pr);
     r.setScissorTest(true);
     r.setClearColor(0x000000, 0);
+    const keep = [GI.on.value, SSR.on.value, ENV.eUp.value.clone(), ENV.eDn.value.clone(), ENV.pom.value];
+    GI.on.value = SSR.on.value = ENV.pom.value = 0;
+    ENV.eUp.value.setRGB(1.5, 1.55, 1.65);
+    ENV.eDn.value.setRGB(0.75, 0.75, 0.78);
     const e = this.mats.e.emissiveIntensity;
     this.mats.e.emissiveIntensity = 0.5;
     const su = r.shadowMap.needsUpdate;
@@ -920,6 +1058,9 @@ export class World {
     r.render(this.thumbScene, this.thumbCam);
     r.shadowMap.needsUpdate = su;
     this.mats.e.emissiveIntensity = e;
+    [GI.on.value, SSR.on.value, , , ENV.pom.value] = keep;
+    ENV.eUp.value.copy(keep[2]);
+    ENV.eDn.value.copy(keep[3]);
     const cv = document.createElement('canvas');
     cv.width = cv.height = s;
     cv.getContext('2d').drawImage(this.canvas, 0, this.canvas.height - s, s, s, 0, 0, s, s);

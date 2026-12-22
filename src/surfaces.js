@@ -2,7 +2,7 @@
 // tudo num só material para manter poucas chamadas de desenho.
 import * as T from '../vendor/three.min.js';
 import { noiseField } from './materials.js';
-import { weatherize } from './weather.js';
+import { weatherize, ENV } from './weather.js';
 import { rng } from './geometry.js';
 
 // R madeira (veio ao longo de U) · G tecido · B grão · A folha
@@ -40,9 +40,21 @@ export function pieceMaterial(outside = false) {
   const detail = { value: (detailTex ||= detailTexture()) };
   const prep = (sh) => {
     sh.uniforms.detail = detail;
+    sh.uniforms.uT = ENV.t;
+    sh.uniforms.uWind = ENV.wind;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 duv; attribute float kind; varying vec2 vDuv; varying float vKind;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDuv = duv; vKind = kind;');
+      .replace('#include <common>', '#include <common>\nattribute vec2 duv; attribute float kind; varying vec2 vDuv; varying float vKind; uniform float uT, uWind;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvDuv = duv; vKind = kind;
+        if (kind > 3.5 && kind < 4.5) { // folhas ao vento: balanço lento do ramo e tremor de cada folha
+          vec3 o = vec3(0.);
+          #ifdef USE_INSTANCING
+            o = instanceMatrix[3].xyz;
+          #endif
+          float ph = o.x*.7 + o.z*.5, y = max(0., position.y), k = uWind * ${outside ? '1.' : '.1'};
+          float g = sin(uT*1.1+ph)*.6 + sin(uT*2.3+ph*1.7)*.3 + .35;
+          transformed.xz += vec2(g, g*.45) * .017 * y * k;
+          transformed += vec3(sin(uT*6.3+position.x*17.+position.y*11.), sin(uT*7.1+position.z*19.), cos(uT*5.7+position.x*13.+position.z*7.)) * .009 * k * smoothstep(0., .5, y);
+        }`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform sampler2D detail; varying vec2 vDuv; varying float vKind;
@@ -65,10 +77,7 @@ export function pieceMaterial(outside = false) {
           normal = normalize(abs(det) * normal - g); }`);
   };
   prep.key = 'peca';
-  if (outside) return weatherize(m, { always: true, prev: prep });
-  m.onBeforeCompile = prep;
-  m.customProgramCacheKey = () => 'peca';
-  return m;
+  return weatherize(m, { outside: outside ? 1 : 0, prev: prep });
 }
 
 // Mancha escura e difusa por baixo dos móveis
@@ -117,7 +126,7 @@ export class Grass {
       const a = R() * 6.28, r = R() * 0.13, x = Math.cos(a) * r, z = Math.sin(a) * r, h = 0.1 + R() * 0.13, w = 0.011 + R() * 0.008, b = R() * 6.28, lx = (R() - 0.5) * 0.12, lz = (R() - 0.5) * 0.12;
       const dx = Math.cos(b) * w, dz = Math.sin(b) * w, t = 0.85 + R() * 0.3;
       p.push(x - dx, 0, z - dz, x + dx, 0, z + dz, x + lx, h, z + lz);
-      for (let k = 0; k < 3; k++) { n.push(0, 1, 0); const f = k === 2 ? 1.12 * t : 0.62; c.push(0.225 * f, 0.4 * f, 0.105 * f); }
+      for (let k = 0; k < 3; k++) { n.push(0, 1, 0); const f = k === 2 ? 1.12 * t : 0.62; c.push(0.2 * f, 0.305 * f, 0.095 * f); }
     }
     if (litter) { p.length = n.length = c.length = 0; const q = litterMesh(litter); p.push(...q[0]); n.push(...q[1]); c.push(...q[2]); }
     const g = new T.BufferGeometry();
@@ -125,8 +134,13 @@ export class Grass {
     g.setAttribute('normal', new T.Float32BufferAttribute(n, 3));
     g.setAttribute('color', new T.Float32BufferAttribute(c, 3));
     const m = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide });
-    // ilumina os dois lados como se fosse chão
-    m.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;'); };
+    // ilumina os dois lados como se fosse chão; as pontas dançam com o vento
+    const prep = (s) => {
+      s.uniforms.uT = ENV.t; s.uniforms.uWind = ENV.wind;
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT, uWind;').replace('#include <begin_vertex>', `#include <begin_vertex>
+        { vec3 o = instanceMatrix[3].xyz; float w = sin(uT*1.7+o.x*.6+o.z*.4)*.6 + sin(uT*3.9+o.x*2.1)*.25 + .3; transformed.xz += vec2(w, w*.5) * position.y * .55 * uWind * ${litter ? '.15' : '1.'}; }`); s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;'); };
+    prep.key = 'tufo' + (litter || '');
+    weatherize(m, { outside: 0, prev: prep });
     this.mesh = new T.InstancedMesh(g, m, max);
     this.mesh.receiveShadow = true;
     this.mesh.frustumCulled = false;

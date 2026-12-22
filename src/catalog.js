@@ -454,8 +454,10 @@ I('decor', 'quadromar', 'Quadro do mar', [1, 0.05], 0.7, [W], art(1, 0.7, 'mar')
 I('decor', 'quadroforma', 'Quadro abstrato', [0.6, 0.05], 0.8, [BLK, '#d4572f'], art(0.6, 0.8, 'forma'), { mount: 'wall', y: 1.25 });
 I('decor', 'quadrogalo', 'Galo de Barcelos', [0.5, 0.05], 0.6, [WH], art(0.5, 0.6, 'galo'), { mount: 'wall', y: 1.4 });
 I('decor', 'relogio', 'Relógio', [0.4, 0.06], 0.4, [WH, BLK], (g, [a, b]) => {
-  g.c(0.2, 0.2, 0.04, 0, 0.2, 0, b, { rx: 90, seg: 26 }).c(0.18, 0.18, 0.045, 0, 0.2, 0, a, { rx: 90, seg: 26 }).b(0.014, 0.11, 0.003, 0, 0.2, 0.047, b, { r: 0 }).b(0.014, 0.085, 0.003, 0.028, 0.165, 0.049, b, { r: 0, rz: -65 });
-}, { mount: 'wall', y: 1.9 });
+  g.c(0.2, 0.2, 0.04, 0, 0.2, 0, b, { rx: 90, seg: 26 }).c(0.18, 0.18, 0.045, 0, 0.2, 0, a, { rx: 90, seg: 26 });
+  g.limb({ t: 'minute', p: [0, 0.2, 0] }, () => g.b(0.012, 0.145, 0.003, 0, 0.19, 0.047, b, { r: 0 })).limb({ t: 'hour', p: [0, 0.2, 0] }, () => g.b(0.016, 0.1, 0.003, 0, 0.19, 0.05, b, { r: 0 }));
+  for (let i = 0; i < 12; i++) { const q = i * 0.5236; g.b(0.01, 0.022, 0.003, Math.sin(q) * 0.155, 0.19 + Math.cos(q) * 0.155, 0.046, b, { r: 0, rz: -i * 30 }); }
+}, { mount: 'wall', y: 1.9, rig: 1 });
 I('decor', 'prateleira', 'Prateleira', [0.9, 0.22], 0.3, [W], (g, [a]) => { g.b(0.9, 0.03, 0.22, 0, 0, 0.11, a); for (const s of [-1, 1]) g.b(0.02, 0.1, 0.14, s * 0.35, -0.1, 0.075, BLK); books(g, -0.4, 0, 0.03, 0.12, 77, 0.22); g.at(0.25, 0.03, 0.11, 0, () => { pot(g, 0.05, 0.08, WH); g.leaf(0.07, 0, 0.13, 0, GRN, { d: 0, j: 0.25 }); }); }, { mount: 'wall', y: 1.5 });
 const curtain = (w) => (g, [a, b]) => {
   g.c(0.012, 0.012, w, w / 2, 2.32, 0.09, b, { rz: 90, seg: 8 });
@@ -465,15 +467,18 @@ I('decor', 'cortinas', 'Cortinas', [1.6, 0.16], 2.35, ['#e7ddc8', DW], curtain(1
 I('decor', 'cortinaslargas', 'Cortinas largas', [2.8, 0.16], 2.35, ['#6f92b5', BR], curtain(2.8), { mount: 'wall', y: 0 });
 I('decor', 'espelhope', 'Espelho de pé', [0.6, 0.45], 1.7, [W], (g, [a]) => { g.b(0.6, 1.65, 0.035, 0, 0.03, 0, a, { rx: -7, r: 0.012 }).b(0.52, 1.55, 0.006, 0, 0.08, 0.018, '#d3e7ee', { rx: -7, r: 0 }).b(0.03, 1.3, 0.03, 0, 0, -0.2, a, { rx: 5 }); }, { bw: 1 });
 I('decor', 'cestogato', 'Gato a dormir', [0.5, 0.5], 0.22, ['#e08a3c', '#cdb58c'], (g, [a, b]) => {
-  g.l([[0, 0], [0.2, 0], [0.25, 0.12], [0.21, 0.12], [0.18, 0.05], [0, 0.05]], 0, 0, 0, b, { seg: 20 }).t(0.09, 0.065, 0, 0.12, 0, a, { arc: 290, seg: 14, tube: 8 }).s(0.065, 0.1, 0.16, -0.05, a, { rings: 6 });
-  for (const s of [-1, 1]) g.c(0, 0.024, 0.045, 0.1 + s * 0.035, 0.205, -0.05, shade(a, 0.85), { seg: 4 });
-});
+  g.l([[0, 0], [0.2, 0], [0.25, 0.12], [0.21, 0.12], [0.18, 0.05], [0, 0.05]], 0, 0, 0, b, { seg: 20 });
+  g.limb({ t: 'breath', p: [0, 0.05, 0] }, () => { g.t(0.09, 0.065, 0, 0.12, 0, a, { arc: 290, seg: 14, tube: 8 }).s(0.065, 0.1, 0.16, -0.05, a, { rings: 6 });
+  for (const s of [-1, 1]) g.c(0, 0.024, 0.045, 0.1 + s * 0.035, 0.205, -0.05, shade(a, 0.85), { seg: 4 }); });
+}, { rig: 1 });
 I('decor', 'cao', 'Cão', [0.3, 0.7], 0.62, ['#f0e2c8', '#7a4b2a'], (g, [a, b]) => {
-  for (const x of [-1, 1]) for (const z of [-1, 1]) g.b(0.065, 0.24, 0.07, x * 0.075, 0, z * 0.18, a, { r: 0.025 });
-  g.b(0.22, 0.22, 0.5, 0, 0.2, 0, a, { r: 0.09 }).b(0.19, 0.19, 0.2, 0, 0.4, 0.27, a, { r: 0.07 }).b(0.1, 0.09, 0.13, 0, 0.41, 0.4, a, { r: 0.035 }).s(0.022, 0, 0.485, 0.465, BLK, { rings: 4, seg: 7 }).b(0.05, 0.05, 0.22, 0, 0.36, -0.31, b, { r: 0.022, rx: 40 });
-  for (const s of [-1, 1]) g.b(0.04, 0.16, 0.09, s * 0.105, 0.43, 0.25, b, { r: 0.018, rz: s * 8 }).s(0.014, s * 0.05, 0.525, 0.368, BLK, { rings: 4, seg: 6 });
-  g.b(0.225, 0.12, 0.2, 0, 0.31, -0.05, b, { r: 0.06 }).b(0.2, 0.035, 0.16, 0, 0.385, 0.2, '#d4322c', { r: 0.015, rx: 30 });
-});
+  for (const x of [-1, 1]) for (const z of [-1, 1]) g.limb({ t: 'leg', p: [x * 0.075, 0.26, z * 0.18], ph: x * z > 0 ? 0 : 3.1416 }, () => g.b(0.065, 0.26, 0.07, x * 0.075, 0, z * 0.18, a, { r: 0.025 }));
+  g.b(0.22, 0.22, 0.5, 0, 0.2, 0, a, { r: 0.09 }).b(0.225, 0.12, 0.2, 0, 0.31, -0.05, b, { r: 0.06 });
+  g.limb({ t: 'head', p: [0, 0.4, 0.2] }, () => {
+    g.b(0.19, 0.19, 0.2, 0, 0.4, 0.27, a, { r: 0.07 }).b(0.1, 0.09, 0.13, 0, 0.41, 0.4, a, { r: 0.035 }).s(0.022, 0, 0.485, 0.465, BLK, { rings: 4, seg: 7 }).b(0.2, 0.035, 0.16, 0, 0.385, 0.2, '#d4322c', { r: 0.015, rx: 30 }).b(0.045, 0.012, 0.07, 0, 0.405, 0.45, '#e58f9a', { r: 0.005, rx: 20 });
+    for (const s of [-1, 1]) g.b(0.04, 0.16, 0.09, s * 0.105, 0.43, 0.25, b, { r: 0.018, rz: s * 8 }).s(0.014, s * 0.05, 0.525, 0.368, BLK, { rings: 4, seg: 6 });
+  }).limb({ t: 'tail', p: [0, 0.4, -0.24], a: 0.55, v: 6 }, () => g.b(0.05, 0.05, 0.22, 0, 0.36, -0.31, b, { r: 0.022, rx: 40 }));
+}, { rig: 1, walk: 0.9, follow: 1, stride: 0.42, range: 3.5, nose: 0.4 });
 
 // ---------------------------------------------------------------- luz
 I('luz', 'candeeirope', 'Candeeiro de pé', [0.4, 0.4], 1.6, ['#f3e9d2', BLK], (g, [a, b]) => {
@@ -559,7 +564,7 @@ I('exterior', 'guardasol', 'Guarda-sol', [2.4, 2.4], 2.5, ['#2456a6', WH], (g, [
 I('exterior', 'grelhador', 'Grelhador', [0.7, 0.6], 1.05, ['#b8392f'], (g, [a]) => { for (let i = 0; i < 3; i++) g.at(0, 0, 0, i * 120 + 30, () => g.c(0.014, 0.014, 0.72, 0.28, 0, 0, MET, { rz: 14, seg: 6 })); g.s(0.29, 0, 0.8, 0, a, { to: 0, sy: 0.85, seg: 20 }).s(0.29, 0, 0.81, 0, a, { from: 0, sy: 0.75, seg: 20 }).b(0.14, 0.025, 0.03, 0, 1.06, 0, BLK).b(0.36, 0.025, 0.3, 0.42, 0.76, 0, W); }, O);
 I('exterior', 'fogueira', 'Fogueira', [1, 1], 0.5, ['#a5a49e'], (g, [a]) => { for (let i = 0; i < 10; i++) g.at(0, 0, 0, i * 36, () => g.leaf(0.13, 0.4, 0.07, 0, shade(a, 0.9 + (i % 3) * 0.12), { d: 0, seed: i + 2 })); for (let i = 0; i < 4; i++) g.at(0, 0, 0, i * 90 + 20, () => g.c(0.035, 0.045, 0.42, 0.22, 0.03, 0, DW, { rz: 50, seg: 7 })); g.glow(() => { for (const [x, z, h, r] of [[0, 0, 0.5, 0.11], [0.1, 0.05, 0.3, 0.07], [-0.09, 0.06, 0.34, 0.07]]) g.l([[0, 0], [r, h * 0.22], [r * 0.6, h * 0.6], [0, h]], x, 0.06, z, '#ff9232', { smooth: 1, seg: 8 }); }); }, { ...O, light: [0, 0.7, 0, 1.4, '#ff9a4a'] });
 I('exterior', 'rede', 'Rede de descanso', [2.8, 0.9], 1.2, ['#e58a2f', W], (g, [a, b]) => { g.b(2.6, 0.08, 0.08, 0, 0, 0, b); for (const s of [-1, 1]) g.b(0.08, 0.06, 0.9, s * 1, 0, 0, b).b(0.07, 1.3, 0.07, s * 1.12, 0.02, 0, b, { rz: -s * 14 }); let p; for (let i = 0; i <= 10; i++) { const t = i / 5 - 1, x = t * 1.05, y = 0.5 + t * t * 0.5; if (p) g.b(Math.hypot(x - p[0], y - p[1]) + 0.01, 0.03, 0.75 - Math.abs(t) * 0.3, (x + p[0]) / 2, (y + p[1]) / 2, 0, i % 2 ? a : WH, { r: 0.012, rz: (Math.atan2(y - p[1], x - p[0]) * 180) / Math.PI }); p = [x, y]; } for (const s of [-1, 1]) g.b(0.32, 0.012, 0.012, s * 1.18, 1.08, 0, WH, { rz: s * 35 }); }, O);
-I('exterior', 'baloico', 'Baloiço', [2.2, 1.4], 2.2, [W, '#d4572f'], (g, [a, b]) => { for (const s of [-1, 1]) g.b(0.08, 2.3, 0.08, s * 1, -0.02, 0.05, a, { rx: 16 }).b(0.08, 2.3, 0.08, s * 1, -0.02, -0.05, a, { rx: -16 }); g.b(2.2, 0.09, 0.09, 0, 2.12, 0, a); for (const x of [-0.45, 0.45]) { for (const s of [-1, 1]) g.b(0.012, 1.65, 0.012, x + s * 0.19, 0.48, 0, '#8b9398', { r: 0 }); g.b(0.46, 0.035, 0.2, x, 0.46, 0, b); } }, O);
+I('exterior', 'baloico', 'Baloiço', [2.2, 1.4], 2.2, [W, '#d4572f'], (g, [a, b]) => { for (const s of [-1, 1]) g.b(0.08, 2.3, 0.08, s * 1, -0.02, 0.05, a, { rx: 16 }).b(0.08, 2.3, 0.08, s * 1, -0.02, -0.05, a, { rx: -16 }); g.b(2.2, 0.09, 0.09, 0, 2.12, 0, a); for (const x of [-0.45, 0.45]) g.limb({ t: 'swing', p: [x, 2.13, 0], a: 0.32, v: 1.9, ph: x * 3, wind: 1 }, () => { for (const s of [-1, 1]) g.b(0.012, 1.65, 0.012, x + s * 0.19, 0.48, 0, '#8b9398', { r: 0 }); g.b(0.46, 0.035, 0.2, x, 0.46, 0, b); }); }, { ...O, rig: 1 });
 I('exterior', 'escorrega', 'Escorrega', [0.7, 2.4], 1.8, ['#eeb02c', '#4f8fd0'], (g, [a, b]) => { for (const s of [-1, 1]) g.b(0.05, 1.85, 0.05, s * 0.26, 0, -1.05, b).b(0.05, 1.25, 0.05, s * 0.26, 0, -0.55, b); g.b(0.56, 0.05, 0.55, 0, 1.22, -0.8, b); for (let i = 0; i < 4; i++) g.b(0.5, 0.035, 0.05, 0, 0.22 + i * 0.27, -1.07, b); g.b(0.5, 0.04, 2.0, 0, 0.66, 0.32, a, { rx: 36.5 }); for (const s of [-1, 1]) g.b(0.04, 0.16, 2.0, s * 0.25, 0.64, 0.32, a, { rx: 36.5 }); g.b(0.5, 0.04, 0.3, 0, 0.08, 1.15, a); }, O);
 I('exterior', 'casota', 'Casota', [0.8, 1], 0.95, ['#f3efe6', '#b8392f'], (g, [a, b]) => { g.b(0.7, 0.55, 0.85, 0, 0, 0, a).b(0.3, 0.38, 0.02, 0, 0, 0.425, '#3a2a20', { r: 0 }).c(0.15, 0.15, 0.02, 0, 0.38, 0.415, '#3a2a20', { rx: 90, seg: 16 }); g.l([[0, 0], [0.49, 0], [0, 0.35]], 0, 0.55, 0, a, { seg: 4, ry: 45 }); for (const s of [-1, 1]) g.b(0.56, 0.04, 1, s * 0.21, 0.68, 0, b, { rz: -s * 42 }); }, O);
 I('exterior', 'fonte', 'Fonte', [1.8, 1.8], 1.5, ['#d8d2c4'], (g, [a]) => { g.l([[0, 0], [0.88, 0], [0.9, 0.06], [0.85, 0.35], [0.9, 0.42], [0.78, 0.42], [0.76, 0.12], [0, 0.12]], 0, 0, 0, a, { seg: 24 }).c(0.77, 0.77, 0.02, 0, 0.29, 0, '#8fd0e0', { seg: 24 }).l([[0, 0], [0.18, 0], [0.09, 0.2], [0.08, 0.5], [0.12, 0.6], [0.45, 0.72], [0.47, 0.78], [0.4, 0.77], [0, 0.7]], 0, 0.2, 0, a, { seg: 20 }).c(0.41, 0.41, 0.015, 0, 0.93, 0, '#8fd0e0', { seg: 20 }).l([[0, 0], [0.07, 0], [0.05, 0.25], [0.09, 0.32], [0, 0.42]], 0, 0.92, 0, a, { seg: 12, smooth: 1 }); }, O);
@@ -610,7 +615,7 @@ export const frame = (g, w, y0, y1, c, t = 0.06, sill = true) => {
   if (sill && y0 > 0.05) g.b(w + 0.1, 0.045, T + 0.1, 0, y0 - 0.01, 0, shade(c, 0.96), { r: 0.01 });
 };
 // folha de porta com dobradiça em x=-w/2 (abre em modo visita)
-export const leaf = (g, w, h, o, fn, side = -1) => g.at((side * w) / 2, 0, 0, o ? side * 78 : 0, () => g.at((-side * w) / 2, 0, 0, 0, fn));
+export const leaf = (g, w, h, o, fn, side = -1) => g.rig ? g.limb({ t: 'door', p: [(side * w) / 2, 0, 0], a: side * 78 }, fn) : g.at((side * w) / 2, 0, 0, o ? side * 78 : 0, () => g.at((-side * w) / 2, 0, 0, 0, fn));
 export const knob = (g, x, y) => { for (const s of [-1, 1]) g.b(0.11, 0.02, 0.02, x, y, s * 0.055, BR, { r: 0.006 }).c(0.02, 0.02, 0.03, x + 0.045, y + 0.01, s > 0 ? 0.02 : -0.05, BR, { rx: 90, seg: 8 }); };
 const P = { pass: 1 };
 D('porta', 'pinterior', 'Porta interior', 0.9, [0, 2.1], [WH], (g, [a], o) => { g.ao = false; frame(g, 0.9, 0, 2.1, a, 0.05); leaf(g, 0.8, 2.05, o, () => { g.b(0.8, 2.03, 0.045, 0, 0.01, 0, shade(a, 0.97), { r: 0.006 }); for (const z of [-1, 1]) g.b(0.56, 0.75, 0.01, 0, 1.12, z * 0.024, shade(a, 0.9)).b(0.56, 0.75, 0.01, 0, 0.2, z * 0.024, shade(a, 0.9)); knob(g, 0.32, 1.0); }); }, P);
@@ -690,6 +695,12 @@ const SURF = {
   prustica: [WOOD, STONE], pcorrer: [METAL], jpanoramica: [METAL], jmontra: [METAL], jfita: [METAL], boia: [GLOSS, GLOSS],
 };
 for (const id of ['balcao', 'gavetas', 'balcao2', 'canto', 'lavaloica']) SURF[id] = [PAINT, WOOD];
+const FXS = {
+  lareira: [['fogo', 0, 0.14, -0.02, 16, 0.8], ['faisca', 0, 0.2, 0.05, 6]], fogueira: [['fogo', 0, 0.08, 0, 26, 1], ['faisca', 0, 0.3, 0, 16], ['fumo', 0, 0.6, 0, 14, 0.7]],
+  grelhador: [['fumo', 0, 0.95, 0, 9, 0.45]], chamine: [['fumo', 0, 1.85, 0, 22, 1]], chaminealg: [['fumo', 0, 1.6, 0, 18, 0.8]],
+  fonte: [['jato', 0, 1.3, 0, 90, 0.62]], chaleira: [['vapor', 0.13, 0.2, 0, 5, 0.25]], cafe: [['vapor', 0, 0.12, 0.06, 4, 0.16]], tacho: [['vapor', 0, 0.16, 0, 5, 0.25]], banheira: [['vapor', 0, 0.45, 0, 10, 0.8]],
+};
+for (const k in FXS) ITEMS[k].fx = FXS[k];
 const SOFT = new Set(['sala', 'quarto', 'decor', 'escritorio']);
 
 const cache = new Map();
@@ -698,7 +709,29 @@ export function geometryOf(def, colors, open = false, bare = false) {
   const key = def.id + '|' + c.join() + (open ? '|o' : '') + (bare ? '|b' : '');
   let e = cache.get(key);
   if (!e) {
+    const g = sculpt(def, c, open, bare);
+    e = { key, ...g.build() };
+    cache.set(key, e);
+  }
+  return e;
+}
+
+const rigs = new Map();
+// peça desmontada em corpo + partes móveis
+export function rigOf(def, colors) {
+  const c = def.c.map((d, i) => (colors && colors[i]) || d), key = def.id + '|' + c.join();
+  let r = rigs.get(key);
+  if (!r) {
+    const g = sculpt(def, c, false, false, []);
+    r = { body: g.build(), limbs: g.rig.map(({ L, ...o }) => ({ ...o, geo: g.build(L) })) };
+    rigs.set(key, r);
+  }
+  return r;
+}
+
+function sculpt(def, c, open, bare, rig) {
     const g = new G();
+    g.rig = rig;
     g.ao = !def.mount;
     g.bare = bare;
     g.soft = def.soft ?? SOFT.has(def.cat);
@@ -711,8 +744,5 @@ export function geometryOf(def, colors, open = false, bare = false) {
       if (k === undefined) kinds.delete(c[i]); else kinds.set(c[i], k);
     });
     def.f(g, c, open);
-    e = { key, ...g.build() };
-    cache.set(key, e);
-  }
-  return e;
+    return g;
 }

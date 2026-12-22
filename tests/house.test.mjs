@@ -156,3 +156,14 @@ test('o relevo fica plano debaixo da casa e volta quando ela sai', () => {
   s.undo();
   assert.equal(s.terra.size, 0);
 });
+
+test('gravidade: sem chão, as peças caem para o piso de baixo', () => {
+  const s = new Store();
+  room(s, 0, 0, 4, 4);
+  s.run(() => ops.addRoom(s, 1, 0, 0, 4, 4, M));
+  s.set('objs', '1', { t: 'poltrona', l: 1, x: 2.5, z: 2.5, r: 0, y: 0 });
+  s.run(() => { s.set('floors', fk(1, 2, 2), undefined); ops.gravity(s); });
+  assert.equal(s.objs.get('1').l, 0);
+  s.undo();
+  assert.equal(s.objs.get('1').l, 1);
+});

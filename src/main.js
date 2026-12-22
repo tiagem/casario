@@ -124,6 +124,7 @@ async function drawMenu() {
   const file = el('input', { type: 'file', accept: '.json,.casario,application/json', on: { change: (e) => importFile(e.target.files[0]) } });
   set.append(el('label', { html: icon('upload') + 'Importar' }, file), b('help', 'Como se joga', help));
   if (document.fullscreenEnabled && !framed && !standalone) set.append(b('full', 'Ecrã inteiro', full, '', true));
+  set.append(b('gear', 'Gráficos: ' + QUAL[world.quality], graphics));
   set.append(b(sound.on ? 'sound' : 'mute', sound.on ? 'Desligar o som' : 'Ligar o som', () => { sound.on = !sound.on; db.setPref('som', sound.on); play('put'); drawMenu(); }, '', true));
   const sample = !hs.some((h) => h.id === 'exemplo');
   const list = el('div', { className: 'houses' }, big('new', 'plus', 'Nova casa', 'Terreno vazio', newHouse), ...hs.map(card), sample ? big('', 'house', 'Casa de exemplo', 'Explora e altera à vontade', openSample) : null);
@@ -162,6 +163,14 @@ function openSample() {
   save(true);
   closeMenu();
   help1();
+}
+
+async function graphics() {
+  const r = await ui.dialog('Gráficos', [el('dl', {}, el('dt', { textContent: 'Máximo' }), el('dd', { textContent: 'Reflexos traçados no ecrã, relevo em profundidade, sombras finas. Gasta mais bateria.' }), el('dt', { textContent: 'Equilibrado' }), el('dd', { textContent: 'Iluminação global e animações, sem reflexos no ecrã.' }), el('dt', { textContent: 'Leve' }), el('dd', { textContent: 'Para telemóveis mais antigos ou para poupar bateria.' }))], Object.entries(QUAL).map(([k, n]) => [n, k, k === world.quality ? 'p' : '']));
+  if (!r) return;
+  world.setQuality(r);
+  db.setPref('graficos', r);
+  drawMenu();
 }
 
 async function help1() {
@@ -248,6 +257,9 @@ async function full() {
 ui.init(tools, app);
 store.listeners.add(() => { if (house && !inMenu) app.touch(); });
 $('#walkexit').addEventListener('click', () => app.walk(false));
+world.life.onland = () => play('land');
+let kicked = 0;
+walk.balls.onkick = () => { const n = performance.now(); if (n - kicked > 220) { kicked = n; play('kick'); } };
 ui.look = (p, dx, dy) => walk.look(dx, dy);
 
 { // comando de andar
@@ -298,12 +310,10 @@ for (const n of ['gesturestart', 'gesturechange']) document.addEventListener(n, 
 
 // cede qualidade por etapas até o telemóvel acompanhar
 function lighter() {
-  if (world.dpr > 1.5) world.dpr = 1.5;
-  else if (!world.light) world.light = true; // sem tufos de relva
-  else if (world.dpr > 1) world.dpr = Math.max(1, world.dpr - 0.25);
-  else return;
-  world.resize();
+  if (world.dpr > 1.3) { world.dpr = Math.max(1.25, world.dpr - 0.25); world.resize(); } else if (world.quality !== 'leve') { world.setQuality(world.quality === 'maximo' ? 'alto' : 'leve'); db.setPref('graficos', world.quality); }
+  else if (world.dpr > 1) { world.dpr = 1; world.resize(); }
 }
+const QUAL = { maximo: 'Máximo', alto: 'Equilibrado', leve: 'Leve' };
 
 let last = performance.now(), slow = 0;
 function loop(t) {
@@ -312,6 +322,7 @@ function loop(t) {
   last = t;
   if (document.hidden) return;
   walk.tick(dt);
+  if (world.cycle) world.setHour(world.hour + dt / 9, true); // um dia em quase quatro minutos
   tools.edge(dt);
   if (inMenu) world.orbit(dt * 0.05, 0);
   ui.tick();
@@ -322,6 +333,7 @@ function loop(t) {
 
 (async () => {
   sound.on = await db.pref('som', true);
+  world.setQuality(await db.pref('graficos', 'maximo'));
   let h = null;
   try { const id = await db.pref('last'); h = id && (await db.get(id)); if (!h) h = (await db.list())[0]; } catch { /* sem armazenamento */ }
   if (h) openHouse({ ...h, saved: true }, true);
@@ -330,7 +342,12 @@ function loop(t) {
   Object.assign(world.cam, world.goal);
   requestAnimationFrame(loop);
   navigator.storage?.persist?.().catch(() => {});
-  if ('serviceWorker' in navigator && !framed && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && !framed && location.protocol.startsWith('http')) {
+    // versão nova descarregada: entra em vigor assim que se estiver no menu
+    const had = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && inMenu) location.reload(); });
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
 })();
 
 if (new URLSearchParams(location.search).has('debug')) window.game = { store, world, tools, ui, walk, app };
