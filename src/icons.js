@@ -1,5 +1,7 @@
 // Ícones Lucide (licença ISC, https://lucide.dev)
 const P = {
+  more: "<circle cx='12' cy='12' r='1' /><circle cx='19' cy='12' r='1' /><circle cx='5' cy='12' r='1' />",
+  back: "<path d='m15 18-6-6 6-6' />",
   gift: "<path d='M12 7v14' /><path d='M20 11v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8' /><path d='M7.5 7a1 1 0 0 1 0-5A4.8 8 0 0 1 12 7a4.8 8 0 0 1 4.5-5 1 1 0 0 1 0 5' /><rect x='3' y='7' width='18' height='4' rx='1' />",
   hill: "<path d='M9.895 2.553a1 1 0 0 0-1.777-.021l-.061.135-6 17A1 1 0 0 0 3 21h18a1 1 0 0 0 .942-1.336l-5-14a1 1 0 0 0-1.717-.296l-1.208 1.993a1 1 0 0 1-1.752-.067z' />",
   snow: "<path d='m10 20-1.25-2.5L6 18' /><path d='M10 4 8.75 6.5 6 6' /><path d='m14 20 1.25-2.5L18 18' /><path d='m14 4 1.25 2.5L18 6' /><path d='m17 21-3-6h-4' /><path d='m17 3-3 6 1.5 3' /><path d='M2 12h6.5L10 9' /><path d='m20 10-1.5 2 1.5 2' /><path d='M22 12h-6.5L14 15' /><path d='m4 10 1.5 2L4 14' /><path d='m7 21 3-6-1.5-3' /><path d='m7 3 3 6h4' />",

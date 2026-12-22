@@ -30,10 +30,11 @@ let dirty = false, timer = 0, installEvt = null, inMenu = false;
 
 // ---------------------------------------------------------------- guardar
 const app = {
+  seen: (l) => db.setPref('dicas', l),
   touch() { dirty = true; clearTimeout(timer); timer = setTimeout(save, 700); },
   menu, photo,
   walk(on) {
-    if (on) { tools.set({ n: 'select' }); ui.setMode('select'); walk.start(); ui.toast('Usa o comando à esquerda para andar e arrasta para olhar.'); } else walk.stop();
+    if (on) { tools.set({ n: 'select' }); ui.setMode('select'); walk.start(); if (!ui.seen.has('visita')) { ui.seen.add('visita'); app.seen([...ui.seen]); ui.toast('Anda com o comando à esquerda e arrasta para olhar.'); } } else walk.stop();
     document.body.classList.toggle('walk', on);
     $('#walkui').hidden = !on;
     ui.changed();
@@ -116,18 +117,13 @@ async function drawMenu() {
   try { hs = await db.list(); } catch { /* sem armazenamento */ }
   const card = (h) => el('div', { className: 'hs' },
     el('button', { on: { click: () => play('tick') || enter(h) } }, el('span', { className: 'im', style: { backgroundImage: h.thumb ? `url(${h.thumb})` : '' } }), el('span', { className: 'nm', textContent: h.name }), el('span', { className: 'dt', textContent: when(h.at) })),
-    el('button', { className: 'more', html: icon('pencil'), 'aria-label': 'Opções de ' + h.name, on: { click: () => options(h) } }));
+    el('button', { className: 'more', html: icon('more'), 'aria-label': 'Opções de ' + h.name, on: { click: () => options(h) } }));
   const big = (cls, ic, n, d, fn) => el('div', { className: 'hs ' + cls }, el('button', { on: { click: fn } }, el('span', { className: 'im', html: icon(ic) }), el('span', { className: 'nm', textContent: n, style: { paddingRight: '12px' } }), el('span', { className: 'dt', textContent: d })));
   const set = el('div', { className: 'set' });
-  const b = (ic, n, fn, cls = '', only) => el('button', { className: cls, html: icon(ic) + (only ? '' : n), 'aria-label': n, title: n, on: { click: fn } });
-  if (!framed && !standalone && (installEvt || iOS)) set.append(b('download', 'Instalar', install, 'y'));
-  const file = el('input', { type: 'file', accept: '.json,.casario,application/json', on: { change: (e) => importFile(e.target.files[0]) } });
-  set.append(el('label', { html: icon('upload') + 'Importar' }, file), b('help', 'Como se joga', help));
-  if (document.fullscreenEnabled && !framed && !standalone) set.append(b('full', 'Ecrã inteiro', full, '', true));
-  set.append(b('gear', 'Gráficos: ' + QUAL[world.quality], graphics));
-  set.append(b(sound.on ? 'sound' : 'mute', sound.on ? 'Desligar o som' : 'Ligar o som', () => { sound.on = !sound.on; db.setPref('som', sound.on); play('put'); drawMenu(); }, '', true));
+  if (!framed && !standalone && (installEvt || iOS)) set.append(el('button', { className: 'y', textContent: 'Instalar', on: { click: install } }));
+  set.append(el('button', { className: 'ib', html: icon('gear'), 'aria-label': 'Definições', title: 'Definições', on: { click: settings } }));
   const sample = !hs.some((h) => h.id === 'exemplo');
-  const list = el('div', { className: 'houses' }, big('new', 'plus', 'Nova casa', 'Terreno vazio', newHouse), ...hs.map(card), sample ? big('', 'house', 'Casa de exemplo', 'Explora e altera à vontade', openSample) : null);
+  const list = el('div', { className: 'houses' }, big('new', 'plus', 'Nova casa', 'Terreno vazio', newHouse), ...hs.map(card), sample ? big('', 'house', 'Casa de exemplo', 'Explora à vontade', openSample) : null);
   $('#home').replaceChildren(el('header', {}, el('h1', { textContent: 'Casario' }), set), list);
 }
 
@@ -165,12 +161,20 @@ function openSample() {
   help1();
 }
 
-async function graphics() {
-  const r = await ui.dialog('Gráficos', [el('dl', {}, el('dt', { textContent: 'Máximo' }), el('dd', { textContent: 'Reflexos traçados no ecrã, relevo em profundidade, sombras finas. Gasta mais bateria.' }), el('dt', { textContent: 'Equilibrado' }), el('dd', { textContent: 'Iluminação global e animações, sem reflexos no ecrã.' }), el('dt', { textContent: 'Leve' }), el('dd', { textContent: 'Para telemóveis mais antigos ou para poupar bateria.' }))], Object.entries(QUAL).map(([k, n]) => [n, k, k === world.quality ? 'p' : '']));
-  if (!r) return;
-  world.setQuality(r);
-  db.setPref('graficos', r);
-  drawMenu();
+function settings() {
+  const box = el('div', { className: 'list' }), close = () => $('#dlg').close();
+  const line = (n, fn) => el('button', { className: 'line', textContent: n, on: { click: () => { close(); fn(); } } });
+  const draw = () => {
+    const file = el('input', { type: 'file', accept: '.json,.casario,application/json', on: { change: (e) => { close(); importFile(e.target.files[0]); } } });
+    box.replaceChildren(
+      el('h3', { textContent: 'Gráficos' }), ui._seg(Object.entries(QUAL), world.quality, (q) => { world.setQuality(q); db.setPref('graficos', q); draw(); }),
+      ui._switch('Som', sound.on, (v) => { sound.on = v; db.setPref('som', v); }),
+      ...(document.fullscreenEnabled && !framed && !standalone ? [line('Ecrã inteiro', full)] : []),
+      el('label', { className: 'line' }, 'Importar uma casa', file), line('Como se joga', help),
+    );
+  };
+  draw();
+  ui.dialog('Definições', [box], [['Fechar', null]]);
 }
 
 async function help1() {
@@ -179,7 +183,7 @@ async function help1() {
   help();
 }
 function help() {
-  const rows = [['Um dedo', 'Usa a ferramenta escolhida. Em Mover, arrasta o terreno.'], ['Dois dedos', 'Aproxima, roda e desloca a câmara, em qualquer ferramenta.'], ['Botão redondo', 'Arrasta para rodar e inclinar. Um toque vira 90°.'], ['Peças', 'Toca numa peça do catálogo e depois no sítio, ou arrasta-a para a casa.'], ['Alterar', 'Em Mover, toca numa peça para a selecionar e arrasta-a para a mudar de sítio.'], ['Pisos', 'As setas à direita sobem e descem de andar.']];
+  const rows = [['Um dedo', 'Move o terreno ou usa a ferramenta escolhida.'], ['Dois dedos', 'Aproximam, rodam e deslocam a câmara.'], ['Peças', 'Toca numa peça e depois no sítio. Toca nela outra vez para a mudar, ou arrasta-a.'], ['Barra', 'De cima para baixo: construir, pintar, mobilar, exterior e apagar.']];
   return ui.dialog('Como se joga', [el('dl', {}, ...rows.flatMap(([a, c]) => [el('dt', { textContent: a }), el('dd', { textContent: c })]))], [['Vamos a isso', true, 'p']]);
 }
 
@@ -297,7 +301,7 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => walk.keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => walk.keys.clear());
 
-const fit = () => { world.resize(); if (!inMenu) ui.w.setPad(ui.mode === 'select' ? $('#rail').offsetWidth : $('#tray').getBoundingClientRect().right); };
+const fit = () => { world.resize(); if (!inMenu) ui.fit(); };
 new ResizeObserver(fit).observe($('#c'));
 addEventListener('orientationchange', () => setTimeout(fit, 250));
 document.addEventListener('visibilitychange', () => { if (document.hidden && dirty) save(true); });
@@ -334,6 +338,7 @@ function loop(t) {
 (async () => {
   sound.on = await db.pref('som', true);
   world.setQuality(await db.pref('graficos', 'maximo'));
+  ui.seen = new Set(await db.pref('dicas', []));
   let h = null;
   try { const id = await db.pref('last'); h = id && (await db.get(id)); if (!h) h = (await db.list())[0]; } catch { /* sem armazenamento */ }
   if (h) openHouse({ ...h, saved: true }, true);

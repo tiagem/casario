@@ -21,23 +21,25 @@
 <canvas id="c" aria-label="Terreno e casa em 3D"></canvas>
 
 <div id="hud">
+  <button id="menu" class="ib" aria-label="As minhas casas" title="As minhas casas"></button>
   <nav id="rail" aria-label="Ferramentas"></nav>
   <section id="tray" aria-label="Catálogo" hidden>
-    <div id="chips" role="tablist"></div>
+    <div id="head"></div>
     <div id="body"></div>
     <div id="foot"></div>
   </section>
   <div id="tl" class="bar"></div>
   <div id="tr" class="bar"></div>
-  <div id="floors" class="stack"></div>
+  <div id="floors"></div>
   <div id="orbit" role="button" tabindex="0" aria-label="Rodar a câmara. Arrasta para rodar, toca para virar 90 graus"></div>
-  <div id="selbar" class="bar" hidden></div>
+  <div id="selbar" hidden></div>
+  <div id="modebar" hidden></div>
   <div id="pop" hidden></div>
 </div>
 
 <div id="walkui" hidden>
   <div id="stick" aria-hidden="true"><i></i></div>
-  <button id="walkexit" class="pill"></button>
+  <div id="walkbar"><button id="walkphoto" class="ib" aria-label="Tirar fotografia" title="Tirar fotografia"></button><button id="walkexit" class="ib" aria-label="Voltar a construir" title="Voltar a construir"></button></div>
 </div>
 
 <div id="label" hidden></div>

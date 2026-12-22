@@ -681,6 +681,7 @@ export class Tools {
       const id = s.newId();
       s.set('opens', id, r.v);
       this.ui.sound('put');
+      this._rest();
       return this.select({ coll: 'opens', id });
     }
     const { def, v } = this._new(t, colors);
@@ -691,12 +692,19 @@ export class Tools {
     this._insert(r.v);
   }
 
+  _rest() {
+    this.tool = { n: 'select' };
+    this.w.grid.visible = false;
+    this.w.forceRoofs = false;
+  }
+
   _insert(v) {
     const id = this.s.newId();
     this.s.set('objs', id, v);
     this.riders = null;
     this.ui.sound('put');
     const keep = ITEMS[v.t].multi;
+    if (!keep) this._rest();
     this.select(keep ? null : { coll: 'objs', id });
     if (v.l !== this.w.level) this.w.level = v.l;
     this.fresh = !keep;
