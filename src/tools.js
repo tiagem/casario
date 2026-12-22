@@ -752,6 +752,76 @@ export class Tools {
     return { move: mv, end };
   }
 
+  // arrasto com efeito ao vivo: experimenta em cada sítio e só fica quando se larga
+  _dragLive(e, at, done) {
+    this.cancel();
+    this.select(null, true);
+    const c = this.w.canvas.getBoundingClientRect(), lift = e.pointerType === 'mouse' ? 0 : 46, p = { x: e.clientX - c.left, y: e.clientY - c.top };
+    let key = null, cur = null;
+    const upd = () => {
+      const r = p.x < this.w.padLeft ? null : at({ x: p.x, y: p.y - lift });
+      if ((r?.key ?? null) === key) return;
+      key = r?.key ?? null;
+      cur = r;
+      if (this.s.tx) this.s.rollback();
+      if (r?.run) { this.s.begin(); r.run(); }
+      this.w.shadows();
+    };
+    this.drag = { k: 'new', p, edge: 1, upd };
+    return {
+      live: () => !!cur?.run,
+      move: (ev) => { p.x = ev.clientX - c.left; p.y = ev.clientY - c.top; upd(); },
+      end: (ok) => {
+        this.drag = null;
+        if (!ok || !cur?.run) { if (this.s.tx) this.s.rollback(); this.w.shadows(); if (ok && cur?.why) this.ui.toast(cur.why); return; }
+        this.s.commit();
+        this.w.shadows();
+        done?.(cur);
+      },
+    };
+  }
+
+  // padrão largado numa parede, num chão, num telhado ou no terreno
+  dragPaint(tool, e) {
+    const { use, mat } = tool, s = this.s, w = this.w;
+    return this._dragLive(e, (q) => {
+      if ('fxp'.includes(use)) {
+        const g = this._g(q), l = w.level;
+        if (!g) return null;
+        const x = Math.floor(g.x), z = Math.floor(g.z);
+        if (use === 'f') return { key: x + ',' + z, run: () => ops.fillFloor(s, l, x, z, mat, this.whole) };
+        if (use === 'p' && l) return { key: 'não', why: 'As piscinas só podem ficar no rés do chão.' };
+        const [a, b] = use === 'p' ? [4, 3] : [2, 2], x0 = Math.round(g.x - a / 2), z0 = Math.round(g.z - b / 2);
+        // não passa por cima do chão da casa
+        return { key: x0 + ',' + z0, run: () => { for (let i = 0; i < a; i++) for (let j = 0; j < b; j++) { const k = fk(l, x0 + i, z0 + j), f = s.floors.get(k); if (!f || ops.isOutdoor(f)) s.set('floors', k, mat); } } };
+      }
+      const h = w.pick(q.x, q.y, { fat: (v) => v.kind === 'wall' || v.kind === 'roof', skip: (v) => ['objs', 'opens', 'fence'].includes(v.kind) });
+      if (h?.kind === 'wall' && h.key && use === 'w') return { key: h.key + h.side, run: () => ops.paintWall(s, h.key, h.side, mat, this.whole) };
+      if (h?.kind === 'roof') { const r = s.roofs.get(h.id); return r && { key: 'r' + h.id, run: () => s.set('roofs', h.id, use === 'r' ? { ...r, m: mat } : { ...r, g: mat }) }; }
+      return null;
+    }, () => this.ui.sound('paint'));
+  }
+
+  // divisões, paredes, muros e telhados largados já com um tamanho de partida
+  dragStamp(tool, e) {
+    const s = this.s, w = this.w, l = w.level;
+    let id = null;
+    return this._dragLive(e, (q) => {
+      const g = this._g(q, tool.n === 'roof' ? (l + 1) * LH : undefined);
+      if (!g) return null;
+      if (tool.n === 'room') { const x = Math.round(g.x - 2), z = Math.round(g.z - 1.5); return { key: x + ',' + z, run: () => ops.addRoom(s, l, x, z, x + 4, z + 3, this.mats) }; }
+      if (tool.n === 'wall') { // ao longo do que se vê como horizontal
+        const alongX = Math.abs(Math.cos(w.goal.yaw)) >= 0.7071, x = Math.round(g.x - (alongX ? 1.5 : 0)), z = Math.round(g.z - (alongX ? 0 : 1.5));
+        return { key: x + ',' + z + alongX, run: () => ops.addWallLine(s, tool.k, ops.lineEdges(l, x, z, x + (alongX ? 3 : 0), z + (alongX ? 0 : 3)), this.mats) };
+      }
+      // telhado: ajusta-se à divisão que estiver por baixo
+      const R = w.rooms.get(l), c = R?.cells.get(Math.floor(g.x) + ',' + Math.floor(g.z));
+      let b;
+      if (c !== undefined) { const xs = R.rooms[c].map((v) => v[0]), zs = R.rooms[c].map((v) => v[1]); b = [Math.min(...xs), Math.min(...zs), Math.max(...xs) + 1, Math.max(...zs) + 1]; } else { const x = Math.round(g.x - 2.5), z = Math.round(g.z - 2); b = [x, z, x + 5, z + 4]; }
+      return { key: b.join(), run: () => { id = s.newId(); s.set('roofs', id, ops.newRoof(s, l, tool.t, ...b, this.mats)); } };
+    }, () => { this.ui.sound('build'); if (tool.n === 'roof' && s.roofs.has(id)) this.select({ coll: 'roofs', id }); });
+  }
+
   autoRoof() {
     this.select(null, true);
     let made = [];

@@ -1,5 +1,5 @@
 // Guarda o jogo todo no telemóvel. Muda VERSAO sempre que publicares alterações.
-const VERSAO = 'casario-3';
+const VERSAO = 'casario-4';
 const FILES = [
   './', 'index.html', 'style.css', 'manifest.webmanifest', 'vendor/three.min.js', 'vendor/bricolage.woff2',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',

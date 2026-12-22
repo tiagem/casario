@@ -145,6 +145,9 @@ input[type=range]::-moz-range-thumb { width: 24px; height: 24px; border: 0; bord
 #pop.amb .line { justify-content: center; gap: 8px; }
 #pop .sws { grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 8px; }
 #label { position: absolute; left: 0; top: 0; z-index: 5; pointer-events: none; background: var(--ink); color: #fff; font-weight: 600; font-size: 13.5px; padding: 5px 10px; border-radius: 10px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#carry { position: absolute; left: 0; top: 0; width: 56px; height: 56px; z-index: 6; pointer-events: none; border-radius: 14px; background: var(--por) center/cover; box-shadow: 0 0 0 2px #fff, 0 8px 22px rgb(20 30 45 / .3); }
+#carry canvas { width: 100%; height: 100%; object-fit: contain; }
+.sw, .card { touch-action: pan-y; }
 #toast { position: absolute; z-index: 20; top: calc(var(--m) + 2px + var(--st)); left: calc((var(--pad) + 100%) / 2); translate: -50% -8px; opacity: 0; pointer-events: none; background: rgb(27 36 48 / .88); color: #fff; padding: 9px 15px; border-radius: 13px; font-size: 13.5px; max-width: min(300px, 44vw); text-align: center; text-wrap: balance; transition: opacity .18s, translate .18s var(--out); }
 #toast.on { opacity: 1; translate: -50% 0; }
 body.walk #toast, body.menu #toast { left: 50%; }

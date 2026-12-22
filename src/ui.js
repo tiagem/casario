@@ -45,7 +45,7 @@ const VIEWS = { full: ['house', 'Casa completa'], cut: ['cut', 'Paredes em corte
 // dicas que só aparecem na primeira vez
 const TIPS = {
   rooms: 'Arrasta no terreno para desenhar.', fences: 'Arrasta no terreno para desenhar.', roof: 'Arrasta por cima das paredes.', terra: 'Mantém o dedo no terreno para o moldar.',
-  x: 'Toca ou arrasta para cobrir o terreno.', p: 'Arrasta no terreno para escavar a piscina.', w: 'Toca numa parede para a pintar.', f: 'Toca numa divisão para mudar o chão.', r: 'Toca no telhado para o pintar.', place: 'Toca no sítio onde a queres, ou arrasta-a do catálogo.', all: 'Toca no que queres apagar, ou passa o dedo por cima.',
+  x: 'Arrasta um padrão para o terreno, ou desenha a área.', p: 'Arrasta no terreno para escavar a piscina.', w: 'Arrasta um padrão para a parede, ou toca nela.', f: 'Arrasta um padrão para o chão, ou toca nele.', r: 'Arrasta um padrão para o telhado, ou toca nele.', place: 'Toca no sítio onde a queres, ou arrasta-a do catálogo.', all: 'Toca no que queres apagar, ou passa o dedo por cima.',
 };
 export const levelName = (l) => (l === 0 ? 'R/C' : l + '.º');
 
@@ -255,41 +255,73 @@ export class UI {
     return Object.keys(t).every((k) => c[k] === t[k]);
   }
 
-  _card(name, tool, th, drag) {
+  _card(name, tool, th, piece) {
     const c = el('button', { className: 'card', 'aria-pressed': this._is(tool) }, el('div', { className: 'th' }), el('span', { textContent: name }));
     c._tool = tool;
     this._thumb(c.firstChild, ...th);
     const pick = () => {
-      if (drag) tool.c = this.lastC[tool.t];
-      if (this._is(tool) && drag) this.t.set({ n: 'select' });
-      else { this.t.set({ ...tool }); if (drag) this.tip('place'); }
+      if (piece) tool.c = this.lastC[tool.t];
+      if (this._is(tool) && piece) this.t.set({ n: 'select' });
+      else { this.t.set({ ...tool }); if (piece) this.tip('place'); }
       play('tick');
       this.marks();
     };
-    if (!drag) { c.addEventListener('click', pick); return c; }
-    // tocar escolhe; arrastar para fora do painel leva a peça na mão
-    let s = null, d = null;
-    c.addEventListener('pointerdown', (e) => { s = { x: e.clientX, y: e.clientY, id: e.pointerId }; d = null; });
+    this._carry(c, pick, () => c.querySelector('canvas'), (e) => {
+      if (!this._is(tool)) this.t.set({ ...tool });
+      const d = piece ? this.t.dragNew(tool.t, this.lastC[tool.t], e) : this.t.dragStamp(tool, e);
+      return { ...d, end: (ok) => { d.end(ok); if (piece && !ITEMS[tool.t]?.multi && this.t.tool.n === 'place') this.t._rest(); this.marks(); } };
+    });
+    return c;
+  }
+
+  // Tocar escolhe; arrastar para fora do painel (ou manter o dedo e puxar) leva a coisa na mão.
+  _carry(c, tap, picture, begin, always) {
+    let s = null, d = null, hold = 0, skip = false;
+    const chip = $('#carry');
+    const start = (e) => {
+      clearTimeout(hold);
+      try { c.setPointerCapture(s.id); } catch { /* já não está pousado */ }
+      const pic = picture();
+      chip.replaceChildren();
+      chip.style.backgroundImage = typeof pic === 'string' ? pic : '';
+      if (pic instanceof HTMLCanvasElement) { const k = document.createElement('canvas'); k.width = pic.width; k.height = pic.height; k.getContext('2d').drawImage(pic, 0, 0); chip.append(k); }
+      d = begin(e);
+      navigator.vibrate?.(8);
+      move(e);
+    };
+    const move = (e) => {
+      const inside = e.clientX < this.w.padLeft;
+      d.move(e);
+      chip.hidden = !(inside || (always && !d.live?.())); // já se vê na casa: a miniatura só tapava
+      chip.style.transform = `translate(${Math.round(e.clientX - 28)}px, ${Math.round(e.clientY - (e.pointerType === 'mouse' ? 28 : 76))}px)`;
+    };
+    c.addEventListener('pointerdown', (e) => {
+      if (e.button) return;
+      s = { x: e.clientX, y: e.clientY, id: e.pointerId };
+      d = null; skip = false;
+      clearTimeout(hold);
+      if (e.pointerType !== 'mouse') hold = setTimeout(() => { if (s && !d) start(e); }, 330);
+    });
     c.addEventListener('pointermove', (e) => {
       if (!s || e.pointerId !== s.id) return;
+      if (d) return move(e);
       const dx = e.clientX - s.x, dy = e.clientY - s.y;
-      if (!d && Math.hypot(dx, dy) > 12 && (Math.abs(dx) > Math.abs(dy) || e.pointerType === 'mouse')) {
-        c.setPointerCapture(e.pointerId);
-        if (!this._is(tool)) this.t.set({ ...tool });
-        d = this.t.dragNew(tool.t, this.lastC[tool.t], e);
-      }
-      d?.move(e);
+      if (Math.hypot(dx, dy) < 9) return;
+      clearTimeout(hold);
+      if (Math.abs(dx) > Math.abs(dy) * 0.7 || e.pointerType === 'mouse') start(e);
     });
+    // enquanto leva alguma coisa, o painel não pode começar a deslizar
+    c.addEventListener('touchmove', (e) => { if (d && e.cancelable) e.preventDefault(); }, { passive: false });
     const fin = (e) => {
-      const was = d;
-      if (d) { const inTray = e.clientX < this.w.padLeft; d.end(e.type === 'pointerup' && !inTray); if (!ITEMS[tool.t]?.multi && this.t.tool.n === 'place') { this.t.tool = { n: 'select' }; this.w.grid.visible = false; } this.marks(); }
+      if (!s || e.pointerId !== s.id) return;
+      clearTimeout(hold);
+      if (d) { d.end(e.type === 'pointerup' && e.clientX >= this.w.padLeft); skip = true; chip.hidden = true; }
       s = d = null;
-      if (was) c._skip = true;
     };
     c.addEventListener('pointerup', fin);
     c.addEventListener('pointercancel', fin);
-    c.addEventListener('click', () => { if (c._skip) { c._skip = false; return; } pick(); });
-    return c;
+    c.addEventListener('contextmenu', (e) => e.preventDefault());
+    c.addEventListener('click', () => { if (skip) { skip = false; return; } tap(); });
   }
 
   marks() {
@@ -382,7 +414,7 @@ export class UI {
       draw();
       foot.append(row);
     }
-    this._picker(body, use, this.cur[use], (m) => { this.cur[use] = m; this.t.set({ n: 'paint', use, mat: m }); this.app.touch(); }, foot);
+    this._picker(body, use, this.cur[use], (m) => { this.cur[use] = m; this.t.set({ n: 'paint', use, mat: m }); this.app.touch(); }, foot, true);
   }
 
   picked(mat, use) {
@@ -396,7 +428,7 @@ export class UI {
   }
 
   // escolha de padrão + cores
-  _picker(host, use, mat, cb, foot) {
+  _picker(host, use, mat, cb, foot, drag) {
     const { p, c } = parseMat(mat);
     let id = p.id, cols = c.slice(), slot = 0;
     const g = el('div', { className: 'sws' });
@@ -404,7 +436,13 @@ export class UI {
     const emit = () => { cb(matOf(id, ...cols)); draw(); };
     const list = patternsFor(use);
     const last = new Map([[id, cols]]);
-    const btns = list.map((q) => el('button', { className: 'sw', title: q.n, 'aria-label': q.n, on: { click: () => { last.set(id, cols); id = q.id; cols = (last.get(id) || q.c).slice(); slot = 0; emit(); play('tick'); } } }));
+    const choose = (q) => { if (q.id !== id) { last.set(id, cols); id = q.id; cols = (last.get(id) || q.c).slice(); slot = 0; } emit(); play('tick'); };
+    const btns = list.map((q) => {
+      const b = el('button', { className: 'sw', title: q.n, 'aria-label': q.n });
+      if (drag) this._carry(b, () => choose(q), () => b.style.backgroundImage, (e) => { choose(q); return this.t.dragPaint(this.t.tool, e); }, true);
+      else b.addEventListener('click', () => choose(q));
+      return b;
+    });
     g.append(...btns);
     const draw = () => {
       btns.forEach((b, i) => {

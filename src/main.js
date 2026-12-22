@@ -43,6 +43,7 @@ const app = {
 
 async function save(thumb) {
   clearTimeout(timer);
+  if (store.tx) { timer = setTimeout(save, 700); return; } // a meio de um arrasto: espera
   if (!house || !dirty) return;
   if (store.empty && !house.saved) return;
   dirty = false;
@@ -183,7 +184,7 @@ async function help1() {
   help();
 }
 function help() {
-  const rows = [['Um dedo', 'Move o terreno ou usa a ferramenta escolhida.'], ['Dois dedos', 'Aproximam, rodam e deslocam a câmara.'], ['Peças', 'Toca numa peça e depois no sítio. Toca nela outra vez para a mudar, ou arrasta-a.'], ['Barra', 'De cima para baixo: construir, pintar, mobilar, exterior e apagar.']];
+  const rows = [['Um dedo', 'Move o terreno ou usa a ferramenta escolhida.'], ['Dois dedos', 'Aproximam, rodam e deslocam a câmara.'], ['Peças', 'Toca numa peça e depois no sítio. Também podes arrastar peças e padrões do painel para a casa.'], ['Barra', 'De cima para baixo: construir, pintar, mobilar, exterior e apagar.']];
   return ui.dialog('Como se joga', [el('dl', {}, ...rows.flatMap(([a, c]) => [el('dt', { textContent: a }), el('dd', { textContent: c })]))], [['Vamos a isso', true, 'p']]);
 }
 
