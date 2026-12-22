@@ -58,9 +58,9 @@ body.walk #hud, body.menu #hud { display: none; }
   z-index: 3;
 }
 #rail button {
-  width: 52px; flex: 1 1 0; min-height: 40px; max-height: 58px; border-radius: 13px;
+  width: 54px; flex: 1 1 0; min-height: 36px; max-height: 58px; border-radius: 13px;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
-  font-size: 10.5px; font-weight: 600; letter-spacing: -.01em; color: #dfe9fb;
+  font-size: 10.5px; font-weight: 600; letter-spacing: -.02em; color: #dfe9fb;
   transition: background .14s, transform .12s var(--out);
 }
 #rail button:active { transform: scale(.94); }
@@ -119,6 +119,13 @@ body.walk #hud, body.menu #hud { display: none; }
 .slots button { display: flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 10px 0 5px; border-radius: 17px; }
 .slots button i { width: 22px; height: 22px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(20 40 75 / .25); }
 .slots button[aria-pressed=true] { background: var(--tint); color: var(--ink); }
+.opts { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.opts button { flex: 1 1 auto; min-height: 40px; padding: 0 11px; border-radius: 12px; background: var(--tint); font-weight: 600; font-size: 12.5px; display: inline-flex; gap: 6px; align-items: center; justify-content: center; }
+.opts button svg { width: 18px; height: 18px; }
+.opts button[aria-pressed=true] { background: var(--cobalt); color: #fff; }
+.amb-row > span { font-size: 12px; font-weight: 700; color: var(--ink2); padding: 2px 4px 4px; display: block; }
+.amb-row .opts { gap: 5px; }
+#pop.amb { left: auto; right: calc(62px + var(--sr)); transform: none; bottom: auto; top: calc(58px + var(--st)); width: min(420px, calc(100% - var(--rail) - 90px)); max-height: calc(100% - 68px - var(--st) - var(--sb)); }
 .mats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
 .mats button { font-size: 11px; font-weight: 600; line-height: 1.2; display: flex; flex-direction: column; gap: 4px; align-items: center; }
 .mats i { width: 100%; height: 38px; border-radius: 10px; background-size: 60px; box-shadow: inset 0 0 0 1px rgb(20 40 75 / .18); }

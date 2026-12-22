@@ -2,20 +2,20 @@
 // a origem é o centro da base. Peças de parede têm as costas em z=0.
 import { G, shade, rng, kinds, WOOD, FABRIC, METAL, LEAF, STONE, GLOSS, PAINT } from './geometry.js';
 
-const W = '#b98a58';   // madeira clara
-const DW = '#6e4a30';  // madeira escura
-const WH = '#f7f5f0';  // branco
-const MET = '#aeb5ba'; // metal
-const BLK = '#2c3036'; // preto
-const GRN = '#5f8f4a';
-const BR = '#c9a04e';  // latão
-const GLASS = '#cfe6ee';
-const WARM = '#ffd9a0';
+export const W = '#b98a58';   // madeira clara
+export const DW = '#6e4a30';  // madeira escura
+export const WH = '#f7f5f0';  // branco
+export const MET = '#aeb5ba'; // metal
+export const BLK = '#2c3036'; // preto
+export const GRN = '#5f8f4a';
+export const BR = '#c9a04e';  // latão
+export const GLASS = '#cfe6ee';
+export const WARM = '#ffd9a0';
 
 export const ITEMS = {};
 let order = 0;
 // flags: top = altura de apoio, small = pode pousar em cima, bw = encosta à parede
-const I = (cat, id, n, s, h, c, f, x = {}) => { ITEMS[id] = { id, cat, n, s, h, c, f, order: order++, ...x }; };
+export const I = (cat, id, n, s, h, c, f, x = {}) => { ITEMS[id] = { id, cat, n, s, h, c, f, order: order++, ...x }; };
 
 // ---------------------------------------------------------------- sala
 const sofa = (w, seats, d = 0.92) => (g, [a, b]) => {
@@ -72,7 +72,7 @@ I('sala', 'tv', 'Televisão', [1.25, 0.24], 0.8, [BLK], (g, [a]) => {
 I('sala', 'tvparede', 'TV de parede', [1.45, 0.08], 0.85, [BLK], (g, [a]) => {
   g.b(1.45, 0.84, 0.05, 0, 0, 0.035, a, { r: 0.01 }).b(1.4, 0.78, 0.006, 0, 0.03, 0.061, '#24384a', { r: 0.002 });
 }, { mount: 'wall', y: 1.05 });
-const books = (g, x0, x1, y, z, seed, hmax = 0.27) => {
+export const books = (g, x0, x1, y, z, seed, hmax = 0.27) => {
   const R = rng(seed), C = ['#b8392f', '#2456a6', '#eeb02c', '#3f7d4e', '#f3efe6', '#8c4f8f', '#34393f', '#d98a6a', '#8ec9b8'];
   let x = x0;
   while (x < x1 - 0.05) {
@@ -239,7 +239,7 @@ I('cozinha', 'tacho', 'Tacho', [0.32, 0.25], 0.17, ['#d4572f'], (g, [a]) => {
 }, S);
 
 // ---------------------------------------------------------------- quarto
-const bed = (w, pillows) => (g, [a, b]) => {
+export const bed = (w, pillows) => (g, [a, b]) => {
   const d = 2.05;
   g.legs(w - 0.06, d - 0.06, 0.14, b, { t: 0.07 }).b(w, 0.18, d, 0, 0.12, 0, b).b(w, 1.0, 0.07, 0, 0.1, -d / 2 + 0.035, b, { r: 0.03 });
   g.b(w - 0.06, 0.2, d - 0.12, 0, 0.28, 0.03, WH, { r: 0.06 }).b(w, 0.17, d * 0.64, 0, 0.35, d * 0.17, a, { r: 0.06 });
@@ -407,8 +407,8 @@ I('banho', 'espelhored', 'Espelho redondo', [0.7, 0.05], 0.7, [BR], (g, [a]) => 
 I('banho', 'tapetewc', 'Tapete de banho', [0.8, 0.5], 0.03, ['#8ec9b8'], (g, [a]) => { g.ao = false; g.b(0.8, 0.03, 0.5, 0, 0, 0, a, { r: 0.014 }).b(0.66, 0.006, 0.36, 0, 0.028, 0, shade(a, 1.3)); }, { flat: 1 });
 
 // ---------------------------------------------------------------- decoração
-const pot = (g, r, h, c, x = 0, z = 0) => g.l([[0, 0], [r * 0.75, 0], [r, h], [r * 0.86, h], [r * 0.82, h * 0.86], [0, h * 0.86]], x, 0, z, c, { seg: 16 });
-const blade = (g, x, y, z, len, wid, ry, tilt, c) => g.at(x, y, z, ry, () => {
+export const pot = (g, r, h, c, x = 0, z = 0) => g.l([[0, 0], [r * 0.75, 0], [r, h], [r * 0.86, h], [r * 0.82, h * 0.86], [0, h * 0.86]], x, 0, z, c, { seg: 16 });
+export const blade = (g, x, y, z, len, wid, ry, tilt, c) => g.at(x, y, z, ry, () => {
   g.b(wid, len * 0.55, 0.008, 0, 0, 0, c, { r: 0.003, rx: tilt * 0.6 });
   const a = (tilt * 0.6 * Math.PI) / 180;
   g.b(wid * 0.75, len * 0.5, 0.007, 0, Math.cos(a) * len * 0.52, Math.sin(a) * len * 0.52, shade(c, 1.12), { r: 0.003, rx: tilt * 1.4 });
@@ -506,7 +506,7 @@ I('luz', 'grinalda', 'Grinalda de luzes', [3, 0.1], 2.4, [BLK], (g, [a]) => { g.
 
 // ---------------------------------------------------------------- jardim: árvores e plantas
 const M = { multi: 1, out: 1 };
-const trunk = (g, h, r, c = '#7a5638') => g.l([[0, 0], [r * 1.5, 0], [r, h * 0.2], [r * 0.7, h], [0, h]], 0, 0, 0, c, { seg: 8 });
+export const trunk = (g, h, r, c = '#7a5638') => g.l([[0, 0], [r * 1.5, 0], [r, h * 0.2], [r * 0.7, h], [0, h]], 0, 0, 0, c, { seg: 8 });
 I('arvores', 'carvalho', 'Carvalho', [3, 3], 4.6, ['#5f9a45'], (g, [a]) => { trunk(g, 2.2, 0.17); g.c(0.05, 0.08, 1, 0.1, 1.5, 0, '#7a5638', { rz: -45, seg: 6 }).leaf(1.25, 0, 3.1, 0, a).leaf(0.9, 0.85, 2.7, 0.3, shade(a, 0.92)).leaf(0.85, -0.8, 2.75, -0.2, shade(a, 1.07)).leaf(0.8, -0.1, 2.7, 0.85, a).leaf(0.75, 0.1, 3.9, -0.2, shade(a, 1.13)); }, M);
 I('arvores', 'macieira', 'Laranjeira', [2.2, 2.2], 2.9, ['#4d8a42', '#f08a24'], (g, [a, b]) => { trunk(g, 1.3, 0.1); g.leaf(0.95, 0, 1.95, 0, a).leaf(0.6, 0.5, 1.7, 0.3, shade(a, 1.1)).leaf(0.55, -0.5, 1.75, -0.2, shade(a, 0.93)); const R = rng(5); for (let i = 0; i < 22; i++) { const t = R() * 6.28, p = Math.acos(1 - 1.5 * R()), r = 0.97; g.s(0.065, Math.sin(p) * Math.cos(t) * r, 1.95 + Math.cos(p) * r, Math.sin(p) * Math.sin(t) * r, b, { rings: 4, seg: 7 }); } }, M);
 I('arvores', 'oliveira', 'Oliveira', [2.4, 2.4], 2.8, ['#8fa583'], (g, [a]) => { g.c(0.12, 0.24, 0.7, 0, 0, 0, '#84725c', { rz: 8, seg: 8 }).c(0.06, 0.11, 0.9, -0.09, 0.62, 0, '#84725c', { rz: 28, seg: 7 }).c(0.06, 0.11, 0.9, -0.09, 0.62, 0, '#84725c', { rz: -32, seg: 7 }); g.leaf(0.7, -0.55, 1.75, 0, a, { j: 0.2 }).leaf(0.75, 0.5, 1.8, 0.1, shade(a, 1.08), { j: 0.2 }).leaf(0.65, 0, 2.15, -0.15, shade(a, 0.95), { j: 0.2 }); }, M);
@@ -602,16 +602,16 @@ I('escadas', 'solar', 'Painel solar', [1.6, 1], 0.7, ['#1f3a63'], (g, [a]) => { 
 // w: largura; hole: [y0, y1]; pass: dá para passar
 export const OPENS = {};
 let oo = 0;
-const D = (kind, id, n, w, hole, c, f, x = {}) => { OPENS[id] = { id, kind, n, w, hole, c, f, order: oo++, mount: 'open', s: [w, 0.2], h: hole[1], ...x }; };
+export const D = (kind, id, n, w, hole, c, f, x = {}) => { OPENS[id] = { id, kind, n, w, hole, c, f, order: oo++, mount: 'open', s: [w, 0.2], h: hole[1], ...x }; };
 const T = 0.2; // espessura do aro
-const frame = (g, w, y0, y1, c, t = 0.06, sill = true) => {
+export const frame = (g, w, y0, y1, c, t = 0.06, sill = true) => {
   for (const s of [-1, 1]) g.b(t, y1 - y0, T, s * (w / 2 - t / 2), y0, 0, c, { r: 0.008 });
   g.b(w, t, T, 0, y1 - t, 0, c, { r: 0.008 });
   if (sill && y0 > 0.05) g.b(w + 0.1, 0.045, T + 0.1, 0, y0 - 0.01, 0, shade(c, 0.96), { r: 0.01 });
 };
 // folha de porta com dobradiça em x=-w/2 (abre em modo visita)
-const leaf = (g, w, h, o, fn, side = -1) => g.at((side * w) / 2, 0, 0, o ? side * 78 : 0, () => g.at((-side * w) / 2, 0, 0, 0, fn));
-const knob = (g, x, y) => { for (const s of [-1, 1]) g.b(0.11, 0.02, 0.02, x, y, s * 0.055, BR, { r: 0.006 }).c(0.02, 0.02, 0.03, x + 0.045, y + 0.01, s > 0 ? 0.02 : -0.05, BR, { rx: 90, seg: 8 }); };
+export const leaf = (g, w, h, o, fn, side = -1) => g.at((side * w) / 2, 0, 0, o ? side * 78 : 0, () => g.at((-side * w) / 2, 0, 0, 0, fn));
+export const knob = (g, x, y) => { for (const s of [-1, 1]) g.b(0.11, 0.02, 0.02, x, y, s * 0.055, BR, { r: 0.006 }).c(0.02, 0.02, 0.03, x + 0.045, y + 0.01, s > 0 ? 0.02 : -0.05, BR, { rx: 90, seg: 8 }); };
 const P = { pass: 1 };
 D('porta', 'pinterior', 'Porta interior', 0.9, [0, 2.1], [WH], (g, [a], o) => { g.ao = false; frame(g, 0.9, 0, 2.1, a, 0.05); leaf(g, 0.8, 2.05, o, () => { g.b(0.8, 2.03, 0.045, 0, 0.01, 0, shade(a, 0.97), { r: 0.006 }); for (const z of [-1, 1]) g.b(0.56, 0.75, 0.01, 0, 1.12, z * 0.024, shade(a, 0.9)).b(0.56, 0.75, 0.01, 0, 0.2, z * 0.024, shade(a, 0.9)); knob(g, 0.32, 1.0); }); }, P);
 D('porta', 'pentrada', 'Porta de entrada', 1, [0, 2.15], ['#2f6b4f', WH], (g, [a, b], o) => { g.ao = false; frame(g, 1, 0, 2.15, b, 0.06); leaf(g, 0.88, 2.08, o, () => { g.b(0.88, 2.07, 0.055, 0, 0.01, 0, a, { r: 0.006 }); for (const z of [-1, 1]) { for (const x of [-1, 1]) g.b(0.3, 0.62, 0.015, x * 0.2, 0.18, z * 0.028, shade(a, 0.85)).b(0.3, 0.55, 0.015, x * 0.2, 0.92, z * 0.028, shade(a, 0.85)); g.b(0.7, 0.36, 0.012, 0, 1.58, z * 0.028, '#a9cfe0'); g.b(0.03, 0.36, 0.02, 0, 1.58, z * 0.03, a); } knob(g, 0.37, 1.02); }); }, P);
@@ -623,7 +623,7 @@ D('porta', 'parco', 'Arco', 1.4, [0, 2.4], [WH], (g, [a]) => { g.ao = false; con
 D('porta', 'pvao', 'Vão aberto', 1.8, [0, 2.4], [WH], (g, [a]) => { g.ao = false; frame(g, 1.8, 0, 2.4, a, 0.07); }, P);
 D('porta', 'pgaragem', 'Portão de garagem', 2.8, [0, 2.3], ['#dfe3e5'], (g, [a], o) => { g.ao = false; frame(g, 2.8, 0, 2.3, a, 0.06); for (let i = 0; i < (o ? 1 : 5); i++) g.b(2.68, 0.43, 0.05, 0, o ? 1.8 : 0.02 + i * 0.445, 0, i % 2 ? a : shade(a, 0.95), { r: 0.012 }); g.b(0.2, 0.03, 0.09, 0, o ? 1.86 : 0.5, 0, BLK); }, P);
 
-const win = (g, w, y0, y1, a, cols, rows, t = 0.05) => {
+export const win = (g, w, y0, y1, a, cols, rows, t = 0.05) => {
   g.ao = false; frame(g, w, y0, y1, a);
   g.b(w - 0.1, t, 0.05, 0, y0 + 0.03, 0, a);
   for (let i = 1; i < cols; i++) g.b(i * 2 === cols ? 0.06 : 0.03, y1 - y0 - 0.1, 0.05, -w / 2 + (w * i) / cols, y0 + 0.05, 0, a);
@@ -653,7 +653,7 @@ D('janela', 'jredonda', 'Óculo', 0.9, [1.1, 2], [WH], (g, [a]) => {
 // ================================================================ vedações (peças de 1 m sobre a grelha)
 export const FENCES = {};
 let fo = 0;
-const F = (id, n, h, c, f, x = {}) => { FENCES[id] = { id, n, h, c, f, order: fo++, s: [1, 0.12], ...x }; };
+export const F = (id, n, h, c, f, x = {}) => { FENCES[id] = { id, n, h, c, f, order: fo++, s: [1, 0.12], ...x }; };
 F('estacas', 'Vedação branca', 0.95, [WH], (g, [a]) => { for (const y of [0.25, 0.65]) g.b(1.0, 0.06, 0.025, 0, y, -0.02, a, { r: 0.004 }); for (let i = 0; i < 6; i++) { const x = -0.415 + i * 0.166; g.b(0.085, 0.82, 0.02, x, 0.05, 0.005, a, { r: 0.004 }).c(0, 0.058, 0.07, x, 0.865, 0.005, a, { seg: 4, ry: 45 }); } });
 F('cerca', 'Cerca de campo', 1.05, ['#8a6a48'], (g, [a]) => { for (const s of [-1, 1]) g.c(0.05, 0.055, 1.05, s * 0.5, 0, 0, a, { seg: 7 }); for (const y of [0.3, 0.6, 0.88]) g.b(1.04, 0.085, 0.03, 0, y, 0.03, shade(a, 1.1), { r: 0.01, rz: y === 0.6 ? 1 : -0.5 }); });
 F('sebe', 'Sebe', 1.2, ['#4f8a45'], (g, [a]) => g.hedge(1.02, 1.15, 0.46, a, 190));
@@ -679,6 +679,7 @@ const BASE = new Map([
   ...[MET, BR, '#d5dadd', '#8b9398', '#e6eaec', '#6b7278'].map((c) => [c, METAL]),
   [GRN, LEAF], ['#8fa583', LEAF], ['#a5a49e', STONE], ['#b9bbb9', STONE], ['#57504a', STONE], ['#24384a', GLOSS], ['#d3e7ee', METAL], ['#d6e8ee', METAL],
 ]);
+for (const id of ['carvalho', 'cerejeira', 'arbusto', 'hortensia']) ITEMS[id].dec = 1;
 const F2 = [FABRIC, FABRIC], L1 = [LEAF], S1 = [STONE];
 const SURF = {
   puf: F2, cadeira: [WOOD, FABRIC], cadeiraesc: F2, tapete: F2, tapeteriscas: F2, tapetered: F2, tapetewc: F2, toalheiro: [FABRIC, METAL], cortinas: [FABRIC, WOOD], cortinaslargas: [FABRIC, METAL],
@@ -692,20 +693,21 @@ for (const id of ['balcao', 'gavetas', 'balcao2', 'canto', 'lavaloica']) SURF[id
 const SOFT = new Set(['sala', 'quarto', 'decor', 'escritorio']);
 
 const cache = new Map();
-export function geometryOf(def, colors, open = false) {
+export function geometryOf(def, colors, open = false, bare = false) {
   const c = def.c.map((d, i) => (colors && colors[i]) || d);
-  const key = def.id + '|' + c.join() + (open ? '|o' : '');
+  const key = def.id + '|' + c.join() + (open ? '|o' : '') + (bare ? '|b' : '');
   let e = cache.get(key);
   if (!e) {
     const g = new G();
     g.ao = !def.mount;
-    g.soft = SOFT.has(def.cat);
-    g.auto = def.cat === 'banho' ? GLOSS : PAINT;
+    g.bare = bare;
+    g.soft = def.soft ?? SOFT.has(def.cat);
+    g.auto = def.auto ?? (def.cat === 'banho' ? GLOSS : PAINT);
     kinds.clear();
     for (const [h, k] of BASE) kinds.set(h, k);
     // a superfície segue a cor original, mesmo que o jogador a troque
     def.c.forEach((d, i) => {
-      const k = SURF[def.id]?.[i] ?? BASE.get(d);
+      const k = def.k?.[i] ?? SURF[def.id]?.[i] ?? BASE.get(d);
       if (k === undefined) kinds.delete(c[i]); else kinds.set(c[i], k);
     });
     def.f(g, c, open);

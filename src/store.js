@@ -7,9 +7,10 @@
 // floors: "l,x,z"   -> material
 // objs  : id -> {t, l, x, y, z, r, c}
 // opens : id -> {t, l, d, p, u, y, f, c}   p = linha da parede, u = centro ao longo dela
+// terra : "x,z" -> altura do terreno nesse nó
 // roofs : id -> {t, l, x0, z0, x1, z1, dir, h, o, m, g}
 
-export const COLLS = ['walls', 'floors', 'objs', 'opens', 'roofs'];
+export const COLLS = ['walls', 'floors', 'objs', 'opens', 'roofs', 'terra'];
 
 export const wk = (l, x, z, d) => l + ',' + x + ',' + z + ',' + d;
 export const fk = (l, x, z) => l + ',' + x + ',' + z;
@@ -54,7 +55,8 @@ export class Store {
     const old = this[coll].get(key);
     if (val === undefined) this[coll].delete(key);
     else this[coll].set(key, val);
-    if (coll === 'walls' || coll === 'floors') {
+    if (coll === 'terra') this.dirty.terra.add(key);
+    else if (coll === 'walls' || coll === 'floors') {
       this.dirty[coll].add(+key.slice(0, key.indexOf(',')));
     } else {
       if (old) this.dirty[coll].add(old.l);
@@ -67,7 +69,9 @@ export class Store {
     if (old === val || (old && val && JSON.stringify(old) === JSON.stringify(val))) return;
     const own = !this.tx;
     if (own) this.begin();
-    this.tx.push([coll, key, old, val]);
+    // várias alterações à mesma chave contam como uma só
+    const ik = coll + key, i = this.txi.get(ik);
+    if (i === undefined) { this.txi.set(ik, this.tx.length); this.tx.push([coll, key, old, val]); } else this.tx[i][3] = val;
     this._apply(coll, key, val);
     if (own) this.commit();
   }
@@ -75,6 +79,7 @@ export class Store {
   begin() {
     if (this.tx) this.commit();
     this.tx = [];
+    this.txi = new Map();
   }
 
   commit() {

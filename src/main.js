@@ -5,6 +5,7 @@ import { UI, el } from './ui.js';
 import { Walk } from './walk.js';
 import { icon } from './icons.js';
 import { sound, play } from './sound.js';
+import './catalog2.js';
 import { buildSample } from './sample.js';
 import * as db from './saves.js';
 
@@ -48,7 +49,7 @@ async function save(thumb) {
   house.saved = true;
   if (thumb || !house.thumb) house.thumb = shot();
   try {
-    await db.put({ id: house.id, name: house.name, at: Date.now(), thumb: house.thumb, data: store.toJSON(), view: { x, z, yaw, pitch, dist, level: world.level, time: world.time, mats: tools.mats, cur: ui.cur } });
+    await db.put({ id: house.id, name: house.name, at: Date.now(), thumb: house.thumb, data: store.toJSON(), view: { x, z, yaw, pitch, dist, level: world.level, time: world.time, season: world.season, weather: world.weather, lakes: world.lakes, mats: tools.mats, cur: ui.cur } });
     db.setPref('last', house.id);
   } catch (e) {
     dirty = true;
@@ -78,7 +79,9 @@ function openHouse(h, menuBehind) {
   world.view = store.roofs.size ? 'full' : 'cut';
   if (v.mats) Object.assign(tools.mats, v.mats);
   if (v.cur) Object.assign(ui.cur, v.cur);
-  world.setTime(v.time || 'dia');
+  world.lakes = v.lakes !== false;
+  world.time = v.time || 'dia';
+  world.setSeason(v.season || 'verao', v.weather || 'limpo', true);
   world.goal.yaw = v.yaw ?? 0.65;
   world.goal.pitch = v.pitch ?? 0.62;
   world.frameHouse();

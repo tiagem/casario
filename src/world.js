@@ -5,6 +5,8 @@ import { computeRooms, roomAt } from './rooms.js';
 import { wk, fk, parseKey } from './store.js';
 import { material, pruneMaterials } from './materials.js';
 import { ITEMS, OPENS, FENCES, geometryOf, defOf } from './catalog.js';
+import { Terrain, LAKE } from './terrain.js';
+import { ENV, TYPICAL, AUTUMN, Falling, weatherize } from './weather.js';
 import { rng, shade, toGeometry } from './geometry.js';
 import { pieceMaterial, blobTexture, edgeTexture, Grass } from './surfaces.js';
 
@@ -29,6 +31,12 @@ export class World {
     this.forceRoofs = false;
     this.walking = false;
     this.time = 'dia';
+    this.season = 'verao';
+    this.weather = 'limpo';
+    this.lakes = true;
+    this.terrain = new Terrain(store);
+    this.chunks = new Map();
+    this.snowT = this.wetT = 0;
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.need = true;
     this.hidden = new Set(); // "coll:id" desenhados à parte (seleção)
@@ -61,6 +69,7 @@ export class World {
     // materiais das peças
     this.mats = {
       o: pieceMaterial(),
+      out: pieceMaterial(true),
       g: new T.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.3, depthWrite: false, roughness: 0.04, metalness: 0.1 }),
       e: new T.MeshLambertMaterial({ vertexColors: true, emissive: '#ffffff', emissiveIntensity: 0.3 }),
     };
@@ -89,7 +98,15 @@ export class World {
     this._ground();
     this._grid();
     this.grass = new Grass();
-    s.add(this.grass.mesh);
+    this.litter = { folhas: new Grass(1500, 'folhas'), flores: new Grass(900, 'flores') };
+    this.fall = new Falling();
+    this.lakeMat = this.waterMat.clone();
+    this.lakeMat.onBeforeCompile = this.waterMat.onBeforeCompile;
+    this.lakeMat.color.set('#3a93a8');
+    this.lakeMat.opacity = 0.72;
+    this.iceMat = new T.MeshStandardMaterial({ color: '#cfe6f2', roughness: 0.12, metalness: 0.05, transparent: true, opacity: 0.93 });
+    this.ground3d = new T.Group();
+    s.add(this.grass.mesh, this.litter.folhas.mesh, this.litter.flores.mesh, this.fall.mesh, this.ground3d);
     this.pmrem = new T.PMREMGenerator(r);
     this.envs = {};
     this.roofGroup = new T.Group();
@@ -157,13 +174,18 @@ export class World {
     t.repeat.set(size / this.groundStep, size / this.groundStep);
     const m = new T.MeshLambertMaterial({ map: t, bumpMap: t, bumpScale: 4, stencilWrite: true, stencilRef: 1, stencilFunc: T.NotEqualStencilFunc });
     m.stencilZPass = T.KeepStencilOp;
-    m.onBeforeCompile = (sh) => { // manchas largas para a relva não parecer repetida
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vW;').replace('#include <project_vertex>', '#include <project_vertex>\nvW = (modelMatrix * vec4(position,1.)).xz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vW;
+    const prep = (sh) => {
+      sh.uniforms.uTint = ENV.tint; // manchas largas para a relva não parecer repetida
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vW; varying vec2 vS;').replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 q = modelMatrix * vec4(position,1.); vW = q.xz; vS = vec2(normal.y, q.y); }');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vW; varying vec2 vS; uniform vec3 uTint;
         float hh(vec2 p){ p = fract(p*vec2(.1031,.1030)); p += dot(p, p.yx+33.33); return fract((p.x+p.y)*p.x*7.); }
         float nn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hh(i),hh(i+vec2(1,0)),f.x),mix(hh(i+vec2(0,1)),hh(i+vec2(1,1)),f.x),f.y); }`)
-        .replace('#include <map_fragment>', '#include <map_fragment>\nfloat pn = nn(vW*.09)*.65 + nn(vW*.31)*.35; diffuseColor.rgb *= mix(vec3(.74,.86,.74), vec3(1.2,1.09,.92), pn) * (.88 + .24 * nn(vW * 1.7));');
+        .replace('#include <map_fragment>', '#include <map_fragment>\nfloat pn = nn(vW*.09)*.65 + nn(vW*.31)*.35; diffuseColor.rgb *= mix(vec3(.74,.86,.74), vec3(1.2,1.09,.92), pn) * (.88 + .24 * nn(vW * 1.7)) * uTint;\nfloat det = nn(vW*2.3)*.6 + nn(vW*7.)*.4; float steep = smoothstep(.84, .66, vS.x + (det-.5)*.16); diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.19,.135,.085), vec3(.36,.33,.29), smoothstep(.35,.65,det)), steep); float shore = smoothstep(-.12, -.34, vS.y + (det-.5)*.12); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.55,.45,.28) * (.8+det*.4) * mix(1., .55, smoothstep(-.4,-1.8,vS.y)), shore);');
     };
+    prep.key = 'chao';
+    weatherize(m, { always: true, prev: prep });
+    this.hillMat = new T.MeshLambertMaterial({ map: t, bumpMap: t, bumpScale: 4 });
+    weatherize(this.hillMat, { always: true, prev: prep });
     this.ground = new T.Mesh(new T.PlaneGeometry(size, size).rotateX(-Math.PI / 2), m);
     this.ground.receiveShadow = true;
     this.ground.renderOrder = -1;
@@ -188,19 +210,24 @@ export class World {
   setTime(t) {
     this.time = t;
     const o = TIMES[t];
-    this.skyMat.uniforms.top.value.set(o.top);
-    this.skyMat.uniforms.hor.value.set(o.hor);
-    this.skyMat.uniforms.hill.value.set(o.hill);
+    // céu carregado quando chove ou neva
+    const g = { chuva: 0.6, neve: 0.75 }[this.weather] || 0, grey = new T.Color(t === 'noite' ? '#1c2436' : t === 'tarde' ? '#b3a5a8' : '#c3ccd4');
+    this.skyMat.uniforms.top.value.set(o.top).lerp(grey, g * 0.9);
+    this.skyMat.uniforms.hor.value.set(o.hor).lerp(grey, g * 0.6);
+    this.skyMat.uniforms.hill.value.set(o.hill).lerp(new T.Color(this.season === 'inverno' ? '#e8eff6' : this.season === 'outono' ? '#b98a52' : o.hill), t === 'noite' ? 0.15 : 0.7);
+    this.fall.u.lum.value = { dia: 1, tarde: 0.85, noite: 0.4 }[t];
     this.skyMat.uniforms.star.value = o.star;
-    this.scene.fog.color.set(o.hor).lerp(new T.Color(o.hill), 0.35);
+    this.scene.fog.color.copy(this.skyMat.uniforms.hor.value).lerp(this.skyMat.uniforms.hill.value, 0.35);
+    this.scene.fog.near = 90 - g * 40;
+    this.scene.fog.far = 330 - g * 150;
     this.sun.color.set(o.sun);
-    this.sun.intensity = o.si;
+    this.sun.intensity = o.si * (1 - g * 0.55);
     this.sunDir = new T.Vector3(...o.dir).normalize();
     this.hemi.color.set(o.hs);
     this.hemi.groundColor.set(o.hg);
-    this.hemi.intensity = o.hi;
+    this.hemi.intensity = o.hi * (1 + g * 0.45);
     this.mats.e.emissiveIntensity = o.glow;
-    this.skyMat.uniforms.cloud.value = o.cloud;
+    this.skyMat.uniforms.cloud.value = Math.min(1, o.cloud * (1 + g));
     this.scene.environment = this._env(t);
     this.scene.environmentIntensity = o.env;
     this.ceilMat.emissiveIntensity = { dia: 0.42, tarde: 0.26, noite: 0.1 }[t];
@@ -211,6 +238,106 @@ export class World {
     }
     this.shadowKey = '';
     this.invalidate();
+  }
+
+  // ---------------------------------------------------------------- estações
+  setSeason(s, weather = TYPICAL[s], instant) {
+    this.season = s;
+    ENV.tint.value.set({ primavera: '#f2fff0', verao: '#ffffff', outono: '#ffe3a6', inverno: '#e9e2c8' }[s]);
+    if (s === 'outono') ENV.tint.value.multiplyScalar(1.05);
+    for (const g of [this.grass, this.litter.folhas]) g.key = '';
+    this.grass.mesh.material.color.copy(ENV.tint.value);
+    this.store.markAll();
+    this.setWeather(weather, instant);
+  }
+  setWeather(w, instant) {
+    this.weather = w;
+    this.snowT = this.season === 'inverno' ? 1 : w === 'neve' ? 0.62 : 0;
+    this.wetT = w === 'chuva' ? 1 : 0;
+    if (instant) { ENV.snow.value = this.snowT; ENV.wet.value = this.wetT; }
+    this.fall.set(w);
+    this.fall.key = '';
+    this.grass.key = '';
+    this.setTime(this.time);
+  }
+  // a neve vai-se juntando aos poucos
+  _settle(dt) {
+    for (const [u, t, sp] of [[ENV.snow, this.snowT, 0.5], [ENV.wet, this.wetT, 0.7]]) {
+      if (u.value === t) continue;
+      const d = t - u.value, st = sp * dt;
+      u.value = Math.abs(d) <= st ? t : u.value + Math.sign(d) * st;
+      this.need = true;
+    }
+  }
+
+  // tapado por telhado, piso de cima ou paredes à volta?
+  _cover() {
+    const top = new Map(), up = (k, h) => { if (h > (top.get(k) || 0)) top.set(k, h); };
+    for (const k of this.store.floors.keys()) { const [l, x, z] = parseKey(k); if (l) up(x + ',' + z, l * LH); }
+    for (const [l, R] of this.rooms) for (const c of R.cells.keys()) up(c, (l + 1) * LH);
+    for (const r of this.store.roofs.values()) for (let x = r.x0; x < r.x1; x++) for (let z = r.z0; z < r.z1; z++) up(x + ',' + z, (r.l + 1) * LH + r.h * 0.4);
+    this.cover = top;
+    this.coverStamp = (this.coverStamp || 0) + 1;
+  }
+  dry(l, x, z) { return (this.cover?.get(Math.floor(x) + ',' + Math.floor(z)) || 0) > l * LH + 0.5; }
+
+  // ---------------------------------------------------------------- relevo
+  _chunks(keys, all) {
+    const T0 = this.terrain, C = 16, todo = new Set();
+    if (all) { for (const k of this.chunks.keys()) todo.add(k); keys = this.store.terra.keys(); }
+    for (const k of keys) {
+      const [x, z] = k.split(',').map(Number);
+      // o nó mexe nos quatro quadrados vizinhos e nas normais ao lado
+      for (const a of [-2, 1]) for (const b of [-2, 1]) todo.add(Math.floor((x + a) / C) + ',' + Math.floor((z + b) / C));
+    }
+    for (const id of todo) {
+      const old = this.chunks.get(id);
+      if (old) { for (const m of old) { m.geometry.dispose(); this.ground3d.remove(m); } this.chunks.delete(id); }
+      const [cx, cz] = id.split(',').map(Number), ox = cx * C, oz = cz * C;
+      let any = false;
+      for (let i = -1; i <= C + 1 && !any; i++) for (let j = -1; j <= C + 1; j++) if (T0.node(ox + i, oz + j)) { any = true; break; }
+      if (!any) continue;
+      const p = [], n = [], c = [], uv = [], ix = [], wp = [], wn = [], wi = [];
+      for (let j = 0; j <= C; j++) for (let i = 0; i <= C; i++) {
+        const x = ox + i, z = oz + j;
+        p.push(x, T0.node(x, z), z);
+        const gx = (T0.node(x - 1, z) - T0.node(x + 1, z)) / 2, gz = (T0.node(x, z - 1) - T0.node(x, z + 1)) / 2, m = Math.hypot(gx, 1, gz);
+        n.push(gx / m, 1 / m, gz / m);
+        c.push(1, 1, 1);
+        uv.push(x / 1200, -z / 1200);
+      }
+      const W = C + 1;
+      for (let j = 0; j < C; j++) for (let i = 0; i < C; i++) {
+        const f = this.store.floors.get(fk(0, ox + i, oz + j));
+        if (f?.startsWith('agua')) continue;
+        const a = j * W + i;
+        ix.push(a, a + W + 1, a + 1, a, a + W, a + W + 1);
+        if (this.lakes && Math.min(p[a * 3 + 1], p[a * 3 + 4], p[(a + W) * 3 + 1], p[(a + W + 1) * 3 + 1]) < LAKE) {
+          const k = wp.length / 3, x = ox + i, z = oz + j;
+          wp.push(x, LAKE, z, x + 1, LAKE, z, x + 1, LAKE, z + 1, x, LAKE, z + 1);
+          for (let q = 0; q < 4; q++) wn.push(0, 1, 0);
+          wi.push(k, k + 2, k + 1, k, k + 3, k + 2);
+        }
+      }
+      const hill = new T.Mesh(toGeometry(p, n, c, ix, uv), this.hillMat);
+      hill.receiveShadow = hill.castShadow = true;
+      hill.userData = { kind: 'terra', l: 0 };
+      // o plano infinito não se desenha onde há relevo
+      const mask = new T.Mesh(toGeometry([ox, 0.001, oz, ox + C, 0.001, oz, ox + C, 0.001, oz + C, ox, 0.001, oz + C], [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], Array(12).fill(1), [0, 2, 1, 0, 3, 2]), this.maskMat);
+      mask.renderOrder = -2;
+      const list = [hill, mask];
+      if (wi.length) {
+        const w = new T.Mesh(toGeometry(wp, wn, Array(wp.length).fill(1), wi), this.season === 'inverno' ? this.iceMat : this.lakeMat);
+        w.receiveShadow = true;
+        w.renderOrder = 1;
+        w.userData = { kind: 'lake' };
+        list.push(w);
+      }
+      this.ground3d.add(...list);
+      this.chunks.set(id, list);
+    }
+    this.floorStamp = (this.floorStamp || 0) + 1;
+    this.fall.key = '';
   }
 
   // reflexos: um céu simples com janelas de luz, convertido uma vez por hora do dia
@@ -302,14 +429,24 @@ export class World {
     const viewChanged = vk !== this.lastView;
     this.lastView = vk;
     const all = d.all || force;
-    const touched = all || ['walls', 'floors', 'objs', 'opens', 'roofs'].some((c) => d[c].size);
-    if (!touched && !viewChanged) return;
+    const touched = all || ['walls', 'floors', 'objs', 'opens', 'roofs', 'terra'].some((c) => d[c].size);
+    if (!touched && !viewChanged && !(this.terraLate && !this.store.tx)) return;
     const max = this.store.maxLevel();
     if (all) for (const l of [...this.levels.keys()]) if (l > max) this._dropLevel(l);
+    // enquanto se esculpe, só o terreno se redesenha; o resto acompanha no fim
+    if (d.terra.size) this.terraLate = true;
+    const settled = this.terraLate && !this.store.tx;
+    if (settled) this.terraLate = false;
+    const base = all || d.walls.has(0) || d.floors.has(0);
+    if (base) this.terrain.relock();
+    if (all || (base && this.terrain.any)) this._chunks([], true);
+    else if (d.terra.size) this._chunks(d.terra);
+    for (let l = 0; l <= Math.max(max, this.level); l++) if (all || d.walls.has(l)) this.rooms.set(l, computeRooms(this.store.walls, l));
+    const cov = all || d.walls.size || d.floors.size || d.roofs.size;
+    if (cov) this._cover();
     for (let l = 0; l <= Math.max(max, this.level); l++) {
-      const w = all || d.walls.has(l), f = all || d.floors.has(l), o = all || d.objs.has(l), op = all || d.opens.has(l);
+      const w = all || d.walls.has(l), f = all || d.floors.has(l) || (settled && !l) || (cov && (ENV.snow.value || this.snowT || this.wetT || this.season !== 'verao')), o = all || d.objs.has(l), op = all || d.opens.has(l);
       const fUp = all || d.floors.has(l + 1), oDown = all || d.objs.has(l - 1);
-      if (w) this.rooms.set(l, computeRooms(this.store.walls, l));
       const vis = l <= this.maxShown;
       const G = this.lvl(l);
       G.root.visible = vis;
@@ -371,7 +508,7 @@ export class World {
 
   _floors(G) {
     this._clear(G.floors);
-    const r = buildFloors(this.store, G.l, this.rooms.get(G.l) || { cells: new Map() });
+    const r = buildFloors(this.store, G.l, this.rooms.get(G.l) || { cells: new Map() }, (x, z) => this.dry(G.l, x, z), this.terrain);
     this._addAll(G.floors, r.floor, 'floor', null, { l: G.l });
     this._addAll(G.floors, r.ceil, 'ceil', null, { l: G.l, cast: false });
     this._addAll(G.floors, r.water, 'water', this.waterMat, { l: G.l, cast: false, order: 1 });
@@ -391,6 +528,23 @@ export class World {
     }
   }
 
+  // cor da folhagem ao ar livre conforme a estação
+  seasonal(def, colors, id, out) {
+    if (!out || !def.dec || this.season !== 'outono' || (colors?.[0] && colors[0] !== def.c[0])) return colors;
+    let h = 7;
+    for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) % 9973;
+    return [AUTUMN[h % AUTUMN.length], ...(colors || def.c).slice(1)];
+  }
+
+  // vedações inclinam-se com o terreno
+  _slope(k, m) {
+    if (!k.startsWith('0,') || !this.terrain.any) return m;
+    const [, x, z, d] = parseKey(k), a = this.terrain.node(x, z), b = d ? this.terrain.node(x, z + 1) : this.terrain.node(x + 1, z);
+    m.elements[13] += (a + b) / 2;
+    m.elements[1] += d ? a - b : b - a; // o eixo X da peça aponta para -Z quando roda 90°
+    return m;
+  }
+
   floorAt(l, x, z) {
     const cx = Math.floor(x), cz = Math.floor(z);
     const f = this.store.floors.get(fk(l, cx, cz));
@@ -404,7 +558,7 @@ export class World {
     if (coll === 'opens') return v.d ? { x: v.p, y: v.l * LH + (v.y || 0), z: v.u, r: 90 + (v.f ? 180 : 0) } : { x: v.u, y: v.l * LH + (v.y || 0), z: v.p, r: v.f ? 180 : 0 };
     const def = ITEMS[v.t];
     let y = v.l * LH + (v.y || 0);
-    if (!def.mount && !def.roof) y += this.floorAt(v.l, v.x, v.z);
+    if (!def.mount && !def.roof) y += this.floorAt(v.l, v.x, v.z) + (v.l ? 0 : this.terrain.at(v.x, v.z));
     return { x: v.x, y, z: v.z, r: v.r };
   }
 
@@ -435,11 +589,11 @@ export class World {
 
   _objs(G) {
     const groups = new Map();
-    const add = (coll, id, def, colors, m, roof) => {
-      const geo = geometryOf(def, colors, this.walking);
-      const k = (roof ? 'r' : '') + geo.key;
+    const add = (coll, id, def, colors, m, roof, out) => {
+      const geo = geometryOf(def, this.seasonal(def, colors, id, out), this.walking, !!(out && def.dec && this.season === 'inverno'));
+      const k = (roof ? 'r' : '') + (out ? 'x' : '') + geo.key;
       let e = groups.get(k);
-      if (!e) groups.set(k, (e = { geo, roof, ids: [], ms: [], sig: '' }));
+      if (!e) groups.set(k, (e = { geo, roof, out, ids: [], ms: [], sig: '' }));
       e.ids.push(coll + ':' + id);
       e.ms.push(m);
       e.sig += id + m.elements.map((q) => q.toFixed(3)).join();
@@ -448,7 +602,8 @@ export class World {
       if (v.l !== G.l || this.hidden.has(coll + ':' + id)) continue;
       const def = defOf(coll, v);
       if (!def || this.hiddenByCut(coll, v, G) || (coll === 'objs' && this.hiddenCeil(v, G))) continue;
-      add(coll, id, def, v.c, this.matrixOf(coll, v), def.roof);
+      const p = coll === 'objs' ? v : null;
+      add(coll, id, def, v.c, this.matrixOf(coll, v), def.roof, p ? def.roof || (def.mount !== 'ceil' && def.mount !== 'wall' && !this.dry(v.l, p.x, p.z)) : false);
     }
     this._blobs(G);
     const pre = G.l + ',';
@@ -457,7 +612,7 @@ export class World {
       const [, x, z, d] = parseKey(k);
       const mid = d ? [x, z + 0.5] : [x + 0.5, z];
       _q.setFromAxisAngle(UP, d ? Math.PI / 2 : 0);
-      add('walls', k, FENCES[w.k], w.c, new T.Matrix4().compose(_v.set(mid[0], G.l * LH + (G.l ? this.floorAt(G.l, mid[0] + 0.01, mid[1] + 0.01) || this.floorAt(G.l, mid[0] - 0.01, mid[1] - 0.01) : 0), mid[1]), _q, _one));
+      add('walls', k, FENCES[w.k], w.c, this._slope(k, new T.Matrix4().compose(_v.set(mid[0], G.l * LH + (G.l ? this.floorAt(G.l, mid[0] + 0.01, mid[1] + 0.01) || this.floorAt(G.l, mid[0] - 0.01, mid[1] - 0.01) : 0), mid[1]), _q, _one)), false, !this.dry(G.l, mid[0] - 0.1, mid[1] - 0.1) || !this.dry(G.l, mid[0] + 0.1, mid[1] + 0.1));
     }
     for (const [k, e] of G.inst) if (groups.get(k)?.sig !== e.sig) { for (const m of e.meshes) { m.parent.remove(m); m.dispose(); } G.inst.delete(k); }
     for (const [k, e] of groups) {
@@ -465,7 +620,7 @@ export class World {
       const meshes = [];
       for (const lay of ['o', 'g', 'e']) {
         if (!e.geo[lay]) continue;
-        const im = new T.InstancedMesh(e.geo[lay], this.mats[lay], e.ms.length);
+        const im = new T.InstancedMesh(e.geo[lay], lay === 'o' && e.out ? this.mats.out : this.mats[lay], e.ms.length);
         e.ms.forEach((m, i) => im.setMatrixAt(i, m));
         im.computeBoundingSphere();
         im.castShadow = lay === 'o';
@@ -543,6 +698,9 @@ export class World {
     if (Math.abs(pg - this.padLeft) > 0.5) { this.padLeft += (pg - this.padLeft) * Math.min(1, dt * 14); this._offset(); moving = true; } else if (this.padLeft !== pg) { this.padLeft = pg; this._offset(); moving = true; }
     if (moving) this.need = true;
     this.sync();
+    this._settle(dt);
+    // com neve ou folhas a cair basta metade dos fotogramas
+    if (this.fall.on && !this.need && (this.fallT = (this.fallT || 0) + dt) > 0.03) { this.fallT = 0; this.need = true; }
     if (!this.need) return false;
     this.need = false;
     this._camera();
@@ -555,6 +713,7 @@ export class World {
     if (!this.walking) {
       const cp = Math.cos(c.pitch), sp = Math.sin(c.pitch);
       cam.position.set(c.x + Math.sin(c.yaw) * cp * c.dist, c.y + sp * c.dist, c.z + Math.cos(c.yaw) * cp * c.dist);
+      if (this.terrain.any) cam.position.y = Math.max(cam.position.y, this.terrain.at(cam.position.x, cam.position.z) + 0.8);
       cam.lookAt(c.x, c.y, c.z);
     }
     const s = this.groundStep;
@@ -576,7 +735,13 @@ export class World {
     }
     this._lamps();
     this.waterT.value = performance.now() / 1000;
-    this.grass.update(c.x, c.z, this.walking ? 8 : c.dist, (x, z) => this.store.floors.has(fk(0, Math.floor(x), Math.floor(z))), this.floorStamp, !this.light);
+    const busy = (x, z) => this.store.floors.has(fk(0, Math.floor(x), Math.floor(z))) || (this.lakes && this.terrain.at(x, z) < LAKE + 0.1);
+    const gy = (x, z) => this.terrain.at(x, z), gd = this.walking ? 8 : c.dist, inv = this.snowT > 0.5;
+    this.grass.update(c.x, c.z, gd, busy, this.floorStamp, !this.light, gy, inv ? 0.25 : 1);
+    this.litter.folhas.update(c.x, c.z, gd, busy, this.floorStamp, this.season === 'outono' && !inv, gy);
+    this.litter.flores.update(c.x, c.z, gd, busy, this.floorStamp, this.season === 'primavera' && !inv, gy);
+    this.camera.updateMatrixWorld();
+    this.fall.update(this, c, c.dist, (x, z) => this.cover?.get(x + ',' + z) || 0, this.coverStamp);
     if (this.grid.visible) {
       this.grid.position.set(Math.round(c.x), this.level * LH + (this.level ? FT : 0.012) + 0.008, Math.round(c.z));
       this.gridMat.uniforms.c.value.set(c.x, c.z);
@@ -614,10 +779,10 @@ export class World {
 
   zoom(f, px, py) {
     const g = this.goal;
-    const before = px === undefined ? null : this.groundPoint(px, py, g);
+    const flat = this.level * LH, before = px === undefined ? null : this.groundPoint(px, py, g, flat);
     g.dist = Math.max(4, Math.min(120, g.dist * f));
     if (before) {
-      const after = this.groundPoint(px, py, g);
+      const after = this.groundPoint(px, py, g, flat);
       if (after) { g.x += before.x - after.x; g.z += before.z - after.z; }
     }
     this.need = true;
@@ -637,7 +802,9 @@ export class World {
   }
 
   // ponto no plano do piso atual, para a câmara 'c' (atual ou de destino)
-  groundPoint(px, py, c = this.cam, y = this.level * LH + (this.level ? FT : 0)) {
+  groundPoint(px, py, c = this.cam, y) {
+    const relief = y === undefined && this.level === 0;
+    y ??= this.level * LH + (this.level ? FT : 0);
     const cam = this.camera;
     const nx = ((px + (this.padLeft ? -this.padLeft / 2 : 0)) / this.w) * 2 - 1, ny = 1 - (py / this.h) * 2;
     const t = Math.tan((cam.fov * Math.PI) / 360);
@@ -647,8 +814,14 @@ export class World {
     const a = nx * t * cam.aspect, b = ny * t;
     const d = [f[0] + r[0] * a + u[0] * b, f[1] + u[1] * b, f[2] + r[2] * a + u[2] * b];
     if (d[1] > -0.02) return null;
-    const k = (y - oy) / d[1];
+    let k = (y - oy) / d[1];
     if (k < 0 || k > 500) return null;
+    if (relief && this.terrain.any) { // percorre o raio até bater no relevo
+      const f = (t) => oy + d[1] * t - this.terrain.at(ox + d[0] * t, oz + d[2] * t);
+      let a = Math.max(0, (16 - oy) / d[1]), b = (-6.2 - oy) / d[1], st = Math.max(0.12, (b - a) / 160), t = a;
+      while (t < b && f(t) > 0) t += st;
+      if (t < b) { a = Math.max(0, t - st); b = t; for (let i = 0; i < 8; i++) { const m = (a + b) / 2; f(m) > 0 ? (a = m) : (b = m); } k = b; }
+    }
     return { x: ox + d[0] * k, z: oz + d[2] * k };
   }
 
@@ -669,6 +842,7 @@ export class World {
         if (G.roofObjs.visible) list.push(...G.roofObjs.children);
       }
       if (this.roofGroup.visible) list.push(...this.roofGroup.children.filter((m) => m.visible));
+      list.push(...this.ground3d.children.filter((m) => m.userData.kind === 'terra'));
       const hits = this.ray.intersectObjects(list, false);
       for (const h of hits) {
         const u = h.object.userData;

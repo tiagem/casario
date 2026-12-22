@@ -2,6 +2,7 @@
 // tudo num só material para manter poucas chamadas de desenho.
 import * as T from '../vendor/three.min.js';
 import { noiseField } from './materials.js';
+import { weatherize } from './weather.js';
 import { rng } from './geometry.js';
 
 // R madeira (veio ao longo de U) · G tecido · B grão · A folha
@@ -33,10 +34,11 @@ function detailTexture() {
   return t;
 }
 
-export function pieceMaterial() {
+let detailTex;
+export function pieceMaterial(outside = false) {
   const m = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 });
-  const detail = { value: detailTexture() };
-  m.onBeforeCompile = (sh) => {
+  const detail = { value: (detailTex ||= detailTexture()) };
+  const prep = (sh) => {
     sh.uniforms.detail = detail;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 duv; attribute float kind; varying vec2 vDuv; varying float vKind;')
@@ -62,6 +64,10 @@ export function pieceMaterial() {
           float det = dot(sx, r1); vec3 g = sign(det) * (dFdx(dH) * dBump * r1 + dFdy(dH) * dBump * r2);
           normal = normalize(abs(det) * normal - g); }`);
   };
+  prep.key = 'peca';
+  if (outside) return weatherize(m, { always: true, prev: prep });
+  m.onBeforeCompile = prep;
+  m.customProgramCacheKey = () => 'peca';
   return m;
 }
 
@@ -86,9 +92,25 @@ export function edgeTexture() {
   return new T.CanvasTexture(c);
 }
 
+// Folhas secas ou florinhas espalhadas pela relva, conforme a estação.
+export function litterMesh(kind) {
+  const R = rng(kind === 'folhas' ? 5 : 11), p = [], n = [], c = [], q = new T.Color();
+  const pal = kind === 'folhas' ? ['#b5532a', '#d08a2c', '#9a4426', '#c9a23a', '#8a5a2c'] : ['#ffffff', '#f7d94c', '#e58fc0', '#b79be8', '#ffffff'];
+  for (let i = 0; i < (kind === 'folhas' ? 7 : 4); i++) {
+    const x = (R() - 0.5) * 0.7, z = (R() - 0.5) * 0.7, a = R() * 6.28, s = kind === 'folhas' ? 0.05 + R() * 0.045 : 0.03 + R() * 0.015, h = kind === 'folhas' ? 0.03 : 0.1 + R() * 0.09;
+    q.set(pal[i % 5]);
+    const k = kind === 'folhas' ? 4 : 6;
+    for (let j = 1; j < k - 1; j++) for (const m of [0, j + 1, j]) {
+      const t = a + (m / k) * 6.283, r = s * (kind === 'folhas' && m % 2 ? 0.55 : 1);
+      p.push(x + Math.cos(t) * r, h + (kind === 'folhas' ? Math.sin(t * 2) * 0.012 : 0), z + Math.sin(t) * r); n.push(0, 1, 0); c.push(q.r, q.g, q.b);
+    }
+  }
+  return [p, n, c];
+}
+
 // Tufos de relva à volta da câmara, sempre nos mesmos sítios do mundo.
 export class Grass {
-  constructor(max = 7000) {
+  constructor(max = 7000, litter) {
     this.max = max;
     const p = [], n = [], c = [], R = rng(8);
     for (let i = 0; i < 6; i++) {
@@ -97,6 +119,7 @@ export class Grass {
       p.push(x - dx, 0, z - dz, x + dx, 0, z + dz, x + lx, h, z + lz);
       for (let k = 0; k < 3; k++) { n.push(0, 1, 0); const f = k === 2 ? 1.12 * t : 0.62; c.push(0.225 * f, 0.4 * f, 0.105 * f); }
     }
+    if (litter) { p.length = n.length = c.length = 0; const q = litterMesh(litter); p.push(...q[0]); n.push(...q[1]); c.push(...q[2]); }
     const g = new T.BufferGeometry();
     g.setAttribute('position', new T.Float32BufferAttribute(p, 3));
     g.setAttribute('normal', new T.Float32BufferAttribute(n, 3));
@@ -110,14 +133,14 @@ export class Grass {
     this.mesh.count = 0;
     this.key = '';
   }
-  update(cx, cz, dist, blocked, stamp, on = true) {
+  update(cx, cz, dist, blocked, stamp, on = true, yAt = () => 0, part = 1) {
     this.mesh.visible = on && dist < 62;
     if (!this.mesh.visible) return;
     const R = dist < 26 ? 18 : 34, st = R / 4;
     const X = Math.round(cx / st) * st, Z = Math.round(cz / st) * st, key = [R, X, Z, stamp].join();
     if (key === this.key) return;
     this.key = key;
-    const s = Math.sqrt((Math.PI * R * R) / (this.max * 0.96)), a = this.mesh.instanceMatrix.array;
+    const s = Math.sqrt((Math.PI * R * R) / (this.max * 0.96 * part)), a = this.mesh.instanceMatrix.array;
     const h = (i, j, k) => { const v = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v); };
     let n = 0;
     const i0 = Math.floor((X - R) / s), i1 = Math.ceil((X + R) / s), j0 = Math.floor((Z - R) / s), j1 = Math.ceil((Z + R) / s);
@@ -125,7 +148,7 @@ export class Grass {
       const x = (i + h(i, j, 1)) * s, z = (j + h(i, j, 2)) * s, d = Math.hypot(x - X, z - Z);
       if (d > R || n >= this.max || blocked(x, z)) continue;
       const k = (0.6 + h(i, j, 3) * 0.75) * Math.min(1, (R - d) / 5 + 0.15) * (R > 20 ? 1.5 : 1), r = h(i, j, 4) * 6.28, c = Math.cos(r) * k, q = Math.sin(r) * k;
-      a.set([c, 0, -q, 0, 0, k, 0, 0, q, 0, c, 0, x, 0, z, 1], n * 16);
+      a.set([c, 0, -q, 0, 0, k, 0, 0, q, 0, c, 0, x, yAt(x, z), z, 1], n * 16);
       n++;
     }
     this.mesh.count = n;

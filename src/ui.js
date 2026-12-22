@@ -3,6 +3,8 @@ import { icon } from './icons.js';
 import { ITEMS, OPENS, FENCES, CATS, GARDEN, byCat, defOf } from './catalog.js';
 import { PALETTE, patternsFor, matOf, parseMat, swatch } from './materials.js';
 import { ROOFS, buildRoof, buildWalls, buildFloors, LH, HALF_H } from './house.js';
+import { PACKS } from './catalog2.js';
+import { SEASONS, WEATHER } from './weather.js';
 import { computeRooms } from './rooms.js';
 import { Store, wk, fk } from './store.js';
 import { play } from './sound.js';
@@ -24,13 +26,14 @@ const ib = (ic, label, fn, o = {}) => el('button', { className: 'ib', html: icon
 
 const RAIL = [
   ['select', 'cursor', 'Mover'], ['build', 'build', 'Construir'], ['paint', 'paint', 'Pintar'],
-  ['furnish', 'sofa', 'Mobilar'], ['garden', 'tree', 'Jardim'], ['erase', 'erase', 'Apagar'],
+  ['furnish', 'sofa', 'Mobilar'], ['garden', 'tree', 'Terreno'], ['packs', 'gift', 'Coleções'], ['erase', 'erase', 'Apagar'],
 ];
 const TABS = {
   build: [['rooms', 'Divisões'], ['porta', 'Portas'], ['janela', 'Janelas'], ['roof', 'Telhado'], ['escadas', 'Escadas'], ['fences', 'Vedações']],
   paint: [['w', 'Paredes'], ['f', 'Chão'], ['r', 'Telhado']],
   furnish: CATS,
-  garden: [...GARDEN, ['x', 'Terreno'], ['p', 'Piscina'], ['fences', 'Vedações']],
+  garden: [['terra', 'Relevo'], ...GARDEN, ['fences', 'Muros e vedações'], ['x', 'Caminhos e relva'], ['p', 'Piscina']],
+  packs: PACKS,
   erase: [],
 };
 export const levelName = (l) => (l === 0 ? 'R/C' : l + '.º');
@@ -40,7 +43,7 @@ export class UI {
     this.w = world;
     this.s = store;
     this.mode = 'select';
-    this.tab = { build: 'rooms', paint: 'w', furnish: 'sala', garden: 'arvores' };
+    this.tab = { build: 'rooms', paint: 'w', furnish: 'sala', garden: 'terra', packs: PACKS[0][0] };
     this.cur = { w: matOf('liso', '#a9cfe8'), f: matOf('espinha'), x: matOf('calcada'), r: matOf('telha'), p: matOf('agua') };
     this.slot = 0;
     this.lastC = {};
@@ -68,7 +71,7 @@ export class UI {
     for (const [v, ic, n] of [['full', 'house', 'Casa completa'], ['cut', 'cut', 'Paredes em corte'], ['low', 'plan', 'Paredes baixas']]) {
       this.seg.append(el('button', { html: icon(ic), title: n, 'aria-label': n, 'data-v': v, on: { click: () => { world_view(this, v); this.toast(n); } } }));
     }
-    this.bTime = ib('sun', 'Hora do dia', () => this.nextTime());
+    this.bTime = ib('sun', 'Hora, estação e tempo', () => ($('#pop').hidden || !$('#pop').classList.contains('amb') ? this.pop((p) => this._ambient(p), 'amb') : this.pop(null)));
     $('#tr').append(this.seg, this.bTime, ib('camera', 'Tirar fotografia', () => app.photo()), ib('walk', 'Visitar a casa a pé', () => app.walk(true)));
 
     this.bUp = el('button', { html: icon('cup'), 'aria-label': 'Piso de cima', on: { click: () => this.level(1) } });
@@ -79,7 +82,7 @@ export class UI {
     this._orbit();
     $('#porticon').innerHTML = icon('phone');
     $('#walkexit').innerHTML = icon('exit') + 'Voltar a construir';
-    addEventListener('pointerdown', (e) => { if (!$('#pop').hidden && !e.target.closest('#pop, #selbar, .mats')) this.pop(null); }, true);
+    addEventListener('pointerdown', (e) => { if (!$('#pop').hidden && !e.target.closest('#pop, #selbar, .mats, #tr')) this.pop(null); }, true);
     this.changed();
   }
 
@@ -111,12 +114,18 @@ export class UI {
     play('tick');
   }
 
-  nextTime() {
-    const o = ['dia', 'tarde', 'noite'];
-    const t = o[(o.indexOf(this.w.time) + 1) % 3];
-    this.w.setTime(t);
-    this.app.touch();
-    this.changed();
+  _ambient(p) {
+    const w = this.w;
+    const draw = () => {
+      const row = (title, list, cur, fn) => el('div', { className: 'amb-row' }, el('span', { textContent: title }), el('div', { className: 'opts' }, ...list.map(([id, n, ic]) => el('button', { html: icon(ic) + n, 'aria-pressed': id === cur, on: { click: () => { fn(id); play('tick'); this.app.touch(); this.changed(); draw(); } } }))));
+      const S = { primavera: 'flower', verao: 'sun', outono: 'leaf', inverno: 'snow' }, Wi = { limpo: 'clear', petalas: 'flower', folhas: 'leaf', chuva: 'rain', neve: 'snow', pirilampos: 'spark' };
+      p.replaceChildren(
+        row('Hora', [['dia', 'Dia', 'sun'], ['tarde', 'Fim de tarde', 'sunset'], ['noite', 'Noite', 'moon']], w.time, (t) => w.setTime(t)),
+        row('Estação', Object.entries(SEASONS).map(([k, n]) => [k, n, S[k]]), w.season, (s) => w.setSeason(s)),
+        row('Tempo', Object.entries(WEATHER).map(([k, n]) => [k, n, Wi[k]]), w.weather, (x) => w.setWeather(x)),
+      );
+    };
+    draw();
   }
 
   // ---------------------------------------------------------------- modos
@@ -133,6 +142,7 @@ export class UI {
     const t = this.tab[this.mode];
     if (this.mode === 'build' && t === 'rooms') this.t.set({ n: 'room' });
     else if (t === 'roof') this.t.set({ n: 'roof', t: this.roofT || 'gable' });
+    else if (this.mode === 'garden' && t === 'terra') this.t.set({ n: 'terra', mode: this.terraMode || 'up' });
     else if (['w', 'f', 'r', 'x', 'p'].includes(t)) this.t.set({ n: 'paint', use: t, mat: this.cur[t] });
     else this.t.set({ n: 'select' });
   }
@@ -161,6 +171,7 @@ export class UI {
     if (m === 'erase') return this._erase(body);
     if (t === 'rooms') return this._rooms(body);
     if (t === 'roof') return this._roof(body);
+    if (t === 'terra') return this._terra(body);
     if (t === 'fences') return this._cards(body, Object.values(FENCES), (d) => ({ n: 'wall', k: d.id }), 'Arrasta no terreno para desenhar.');
     if (t === 'porta' || t === 'janela') return this._cards(body, Object.values(OPENS).filter((d) => d.kind === t), (d) => ({ n: 'place', t: d.id }));
     if (['w', 'f', 'r', 'x', 'p'].includes(t)) return this._paint(body, foot, t);
@@ -271,6 +282,18 @@ export class UI {
       g.append(c);
     }
     body.append(g, el('p', { className: 'hint', textContent: 'Acabamentos do telhado novo', style: { paddingTop: '12px' } }), this._matBtns([['roof', 'Cobertura', 'r'], ['outer', 'Empenas', 'w']]));
+  }
+
+  _terra(body) {
+    const M = [['up', 'hill', 'Subir'], ['down', 'shovel', 'Escavar'], ['smooth', 'smooth', 'Alisar'], ['flat', 'flat', 'Nivelar'], ['zero', 'reset', 'Repor']];
+    const g = el('div', { className: 'opts' });
+    const draw = () => g.replaceChildren(...M.map(([m, ic, n]) => el('button', { html: icon(ic) + n, 'aria-pressed': this.t.tool.mode === m, on: { click: () => { this.terraMode = m; this.t.set({ n: 'terra', mode: m }); play('tick'); draw(); } } })));
+    draw();
+    const rng = (n, k, min, max, st, f) => { const o = el('output', { textContent: f(this.t.terra[k]) }); return el('label', { className: 'rng' }, n, el('input', { type: 'range', min, max, step: st, value: this.t.terra[k], on: { input: (e) => { this.t.terra[k] = +e.target.value; o.textContent = f(+e.target.value); } } }), o); };
+    const lake = el('button', { className: 'tog', style: { width: '100%', margin: '4px 0 12px' }, 'aria-pressed': this.w.lakes, html: icon('waves') + 'Encher as covas com água', on: { click: () => { this.w.lakes = !this.w.lakes; lake.setAttribute('aria-pressed', this.w.lakes); this.s.markAll(); this.app.touch(); } } });
+    const pre = (id, n) => el('button', { textContent: n, on: { click: () => { const b = this.w.bounds(), c = b ? [(b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2] : [this.w.goal.x, this.w.goal.z]; this.s.run(() => this.w.terrain.preset(id, ...c)); this.w.frameHouse(); play('build'); } } });
+    body.append(el('p', { className: 'hint', textContent: 'Mantém o dedo no terreno para o moldar.' }), g, rng('Tamanho', 'r', 1.5, 9, 0.5, (v) => v.toFixed(1) + ' m'), rng('Força', 'k', 0.3, 3, 0.1, (v) => Math.round(v * 100) + '%'), lake,
+      el('p', { className: 'hint', textContent: 'Terrenos prontos (a casa fica como está)' }), el('div', { className: 'opts' }, pre('plano', 'Plano'), pre('colinas', 'Colinas'), pre('serra', 'Serra'), pre('lago', 'Lago'), pre('rio', 'Rio'), pre('ilha', 'Ilha')));
   }
 
   _erase(body) {

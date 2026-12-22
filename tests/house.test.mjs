@@ -5,6 +5,8 @@ import { computeRooms, roomAt } from '../src/rooms.js';
 import * as ops from '../src/ops.js';
 import { buildWalls, buildFloors, buildRoof, ROOFS, LH } from '../src/house.js';
 import { ITEMS, OPENS, FENCES, geometryOf } from '../src/catalog.js';
+import '../src/catalog2.js';
+import { Terrain } from '../src/terrain.js';
 import { buildSample } from '../src/sample.js';
 
 const M = { inner: 'liso:#ffffff', outer: 'estuque:#eeeeee', floor: 'soalho:#c08c57', roof: 'telha:#c8623c' };
@@ -114,7 +116,7 @@ test('todo o catálogo gera geometria válida', () => {
     assert.ok(g.o || g.g || g.e, d.id);
     let top = 0;
     for (const k of ['o', 'g', 'e']) if (g[k]) { finite(g[k], d.id); g[k].computeBoundingBox(); top = Math.max(top, g[k].boundingBox.max.y); }
-    assert.ok(top < 6, d.id + ' demasiado alto');
+    assert.ok(top < 12, d.id + ' demasiado alto');
   }
 });
 
@@ -137,4 +139,20 @@ test('casa de exemplo constrói-se, guarda-se e carrega igual', () => {
   assert.deepEqual(t.toJSON(), s.toJSON());
   assert.ok(!s.objs.has(t.newId()));
   assert.ok(s.floors.get(fk(0, 0, 0)));
+});
+
+test('o relevo fica plano debaixo da casa e volta quando ela sai', () => {
+  const s = new Store(), t = new Terrain(s);
+  s.run(() => { for (let i = 0; i < 40; i++) t.brush('up', 2, 2, 5, 0.05, 0); });
+  const h = t.at(2, 2);
+  assert.ok(h > 2);
+  assert.equal(s.undoStack.length, 1);
+  room(s, 0, 0, 4, 4);
+  t.relock();
+  assert.equal(t.at(2, 2), 0);
+  s.undo();
+  t.relock();
+  assert.equal(t.at(2, 2), h);
+  s.undo();
+  assert.equal(s.terra.size, 0);
 });

@@ -1,9 +1,9 @@
 // Guarda o jogo todo no telemóvel. Muda VERSAO sempre que publicares alterações.
-const VERSAO = 'casario-1';
+const VERSAO = 'casario-2';
 const FILES = [
   './', 'index.html', 'style.css', 'manifest.webmanifest', 'vendor/three.min.js', 'vendor/bricolage.woff2',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
-  ...['main', 'ui', 'tools', 'ops', 'world', 'house', 'rooms', 'store', 'geometry', 'materials', 'surfaces', 'catalog', 'walk', 'saves', 'sound', 'sample', 'icons'].map((f) => `src/${f}.js`),
+  ...['main', 'ui', 'tools', 'ops', 'world', 'house', 'rooms', 'store', 'geometry', 'materials', 'surfaces', 'weather', 'terrain', 'catalog', 'catalog2', 'walk', 'saves', 'sound', 'sample', 'icons'].map((f) => `src/${f}.js`),
 ];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSAO).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));

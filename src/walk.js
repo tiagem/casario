@@ -69,14 +69,15 @@ export class Walk {
 
   // altura do chão mais alto ao alcance do passo
   ground(x, z, y) {
-    let best = 0;
+    let best = Math.max(this.w.terrain.at(x, z), this.w.lakes ? -1.25 : -9);
     const cx = Math.floor(x), cz = Math.floor(z);
     const max = this.s.maxLevel();
     if (isPool(this.s.floors.get(fk(0, cx, cz)))) best = -0.9;
     const can = (h) => { if (h <= y + 0.45 && h > best) best = h; };
+    const base = this.w.terrain.at(x, z);
     for (let l = 0; l <= max; l++) {
       const f = this.s.floors.get(fk(l, cx, cz));
-      if (f && !isPool(f) && !(l && this.hole(l, cx, cz))) can(l * LH + FT);
+      if (f && !isPool(f) && !(l && this.hole(l, cx, cz))) can(l * LH + FT + (l ? 0 : base));
     }
     for (const o of this.stairs) {
       const d = ITEMS[o.t], a = (o.r * Math.PI) / 180, dx = x - o.x, dz = z - o.z;

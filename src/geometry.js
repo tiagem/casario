@@ -62,6 +62,7 @@ export class G {
     this.soft = false; // almofadado: caixas muito redondas são tecido
     this.auto = PAINT;
     this.parts = 0;
+    this.bare = false; // inverno: ramos em vez de folhas
     this.off = [0, 0, 0, 0]; // deslocamento e rotação Y de grupo
   }
 
@@ -239,6 +240,7 @@ export class G {
 
   // copa de árvore facetada (y é o centro)
   leaf(r, x, y, z, col, o = {}) {
+    if (this.bare && (o.k ?? kinds.get(col) ?? LEAF) === LEAF) return this.twigs(r, x, y, z, o);
     const R = rng(o.seed || Math.round((x * 13 + y * 7 + z * 31 + r * 17) * 100) + 7);
     const t = (1 + Math.sqrt(5)) / 2;
     let v = [[-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]]
@@ -287,6 +289,36 @@ export class G {
       pts.push([Math.cos(a) * q, cy, Math.sin(a) * q].map((e, k) => [e * r * [sx, sy, sz][k] * 0.97, e]));
     }
     return this.cards(pts.map((p) => [p[0][0], p[1][0], p[2][0], p[0][1], p[1][1], p[2][1]]), Math.max(0.045, Math.min(0.19, r * (o.d === 0 ? 0.62 : 0.34))), col, x, y, z, R);
+  }
+
+  twigs(r, x, y, z, o = {}) {
+    const R = rng(Math.round((x * 13 + y * 7 + z * 31 + r * 17) * 100) + 7), n = r < 0.12 ? 1 : r < 0.3 ? 4 : 11, B = '#6f5a48';
+    for (let i = 0; i < n; i++) {
+      const a = i * 2.4 + R(), t = 12 + R() * 62, len = r * (1 + R() * 0.45), bx = x, by = y - r * 0.75 * (o.sy || 1), bz = z;
+      this.c(0.002, Math.min(0.035, r * 0.045), len * 1.35, bx, by, bz, B, { rx: t, ry: (a * 180) / Math.PI, seg: 4, k: WOOD });
+      if (r < 0.3) continue;
+      const q = (t * Math.PI) / 180, f = len * (0.5 + R() * 0.4), px = bx + Math.sin(a) * Math.sin(q) * f, py = by + Math.cos(q) * f, pz = bz + Math.cos(a) * Math.sin(q) * f;
+      for (let j = 0; j < 3; j++) this.c(0.001, 0.011, len * (0.4 + R() * 0.3), px, py, pz, B, { rx: 10 + R() * 50, ry: R() * 360, seg: 3, k: WOOD });
+    }
+    return this;
+  }
+
+  // polígono plano visto dos dois lados
+  face(P, col, o = {}) {
+    const [A, B, C] = P, u = B.map((v, i) => v - A[i]), w = C.map((v, i) => v - A[i]);
+    let n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+    const m = Math.hypot(...n) || 1;
+    n = n.map((v) => v / m);
+    const f = [], b = [];
+    for (let i = 1; i < P.length - 1; i++) { f.push(0, i, i + 1); b.push(0, i + 1, i); }
+    this.push(P.map((v) => [...v, ...n]), f, col, 0, 0, 0, o);
+    return this.push(P.map((v) => [...v, -n[0], -n[1], -n[2]]), b, o.in || shade(col, 0.88), 0, 0, 0, o);
+  }
+
+  // tubo entre dois pontos
+  tube(a, b, r, col, o = {}) {
+    const d = b.map((v, i) => v - a[i]), L = Math.hypot(...d);
+    return this.c(o.r2 ?? r, r, L, ...a, col, { rx: (Math.acos(d[1] / L) * 180) / Math.PI, ry: (Math.atan2(d[0], d[2]) * 180) / Math.PI, seg: 7, ...o });
   }
 
   // folhas: losangos dobrados virados para fora

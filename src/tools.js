@@ -6,6 +6,7 @@ import { ITEMS, OPENS, FENCES, defOf } from './catalog.js';
 import { parseMat, matOf } from './materials.js';
 import { fk } from './store.js';
 import * as ops from './ops.js';
+import { LAKE } from './terrain.js';
 
 const TAP = 9; // px
 const ACC = '#ffc21a';
@@ -21,6 +22,7 @@ export class Tools {
     this.sel = null;
     this.free = false;
     this.whole = true;
+    this.terra = { r: 3, k: 1 };
     this.mats = {
       inner: matOf('liso', '#f3efe6'), outer: matOf('estuque'), floor: matOf('soalho'), roof: matOf('telha'),
     };
@@ -51,6 +53,7 @@ export class Tools {
     this.w.forceRoofs = n === 'roof' || (n === 'place' && ITEMS[tool.t]?.roof) || (n === 'paint' && tool.use === 'r');
     const draws = ['room', 'wall', 'roof'].includes(n) || (n === 'paint' && 'fxp'.includes(tool.use)) || (n === 'erase' && tool.what === 'floor');
     this.w.grid.visible = draws || n === 'place';
+    if (n === 'terra' && this.w.level) { this.w.level = 0; this.w.goal.y = 0; }
     const inside = ['room', 'wall'].includes(n) || (n === 'paint' && 'fw'.includes(tool.use)) || (n === 'place' && !ITEMS[tool.t]?.out && !ITEMS[tool.t]?.roof && !OPENS[tool.t]);
     if (inside && this.w.view === 'full' && (this.s.roofs.size || this.s.maxLevel() > this.w.level)) this.w.view = 'cut';
     this.w.invalidate();
@@ -249,6 +252,7 @@ export class Tools {
     if (this.ptr.size === 2) { this.cancel(); this.multi = this._two(); return; }
     if (this.ptr.size > 2) return;
     this.moved = false;
+    if (this.tool.n === 'terra' && !(p.mouse && p.b)) { this.camDrag = null; this.sculpt = { p, t: performance.now() }; return; }
     this.camDrag = p.mouse && (p.b === 2 ? 'orbit' : p.b === 1 || e.shiftKey ? 'pan' : null);
     if (!this.camDrag) this.start(p);
   }
@@ -279,6 +283,7 @@ export class Tools {
     }
     if (this.camDrag === 'orbit') return this.w.orbit(-dx * 0.006, dy * 0.005);
     if (this.camDrag === 'pan') return this.w.pan(dx, dy);
+    if (this.sculpt) return;
     if (!this.moved && Math.hypot(p.x - p.x0, p.y - p.y0) < TAP) return;
     if (!this.moved) { this.moved = true; this.begin(p); }
     this.dragTo(p, dx, dy);
@@ -292,6 +297,13 @@ export class Tools {
     if (this.multi) { if (!this.ptr.size) this.multi = null; return; }
     if (this.camDrag) { this.camDrag = null; return; }
     if (cancelled) return this.cancel();
+    if (this.sculpt) {
+      if (!this.s.tx) this._sculpt(0.22);
+      this.sculpt = null;
+      this._clear(this.prev);
+      if (this.s.commit()) this.ui.sound('del');
+      return;
+    }
     if (this.moved) this.finish(p);
     else this.tap(p);
     this.drag = null;
@@ -299,6 +311,7 @@ export class Tools {
   }
 
   cancel() {
+    this.sculpt = null;
     if (this.s.tx) this.s.rollback();
     this.drag = null;
     this.live = null;
@@ -310,6 +323,7 @@ export class Tools {
 
   // chamado em cada frame: empurra a câmara quando se arrasta junto à margem
   edge(dt) {
+    if (this.sculpt) { if (performance.now() - this.sculpt.t > 110) this._sculpt(dt); return; }
     if (!this.drag || !this.drag.p || !this.drag.edge) return;
     const p = this.drag.p, m = 44, L = this.w.padLeft;
     if (p.x > L + 90) this.drag.clear = 1; // só depois de sair de cima do painel
@@ -320,6 +334,28 @@ export class Tools {
     const k = dt * 7;
     this.w.pan(Math.max(-60, Math.min(60, ax)) * k, Math.max(-60, Math.min(60, ay)) * k);
     this.dragTo(p, 0, 0);
+  }
+
+  // esculpe enquanto o dedo está pousado
+  _sculpt(dt) {
+    const c = this.sculpt, g = this._g(c.p), T0 = this.w.terrain, { r, k } = this.terra;
+    if (!g) return;
+    if (!this.s.tx) { this.s.begin(); c.h = T0.at(g.x, g.z); }
+    const free = T0.brush(this.tool.mode, g.x, g.z, r, dt * k, c.h);
+    if (!free && !c.told) { c.told = 1; this.ui.toast('Debaixo da casa o terreno fica sempre plano.'); }
+    this._ring(g.x, g.z, r);
+    this.w.shadows();
+  }
+  _ring(x, z, r) {
+    this._clear(this.prev);
+    const n = 56, p = [], ix = [], T0 = this.w.terrain, y = (a, b) => Math.max(T0.at(a, b), this.w.lakes ? LAKE : -99) + 0.06;
+    for (let i = 0; i <= n; i++) { const a = (i / n) * 6.28319; for (const q of [r - 0.05, r + 0.05]) { const X = x + Math.cos(a) * q, Z = z + Math.sin(a) * q; p.push(X, y(X, Z), Z); } if (i < n) { const b = i * 2; ix.push(b, b + 1, b + 2, b + 1, b + 3, b + 2, b, b + 2, b + 1, b + 1, b + 2, b + 3); } }
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(p, 3));
+    g.setIndex(ix);
+    const m = new T.Mesh(g, this.mSel);
+    m.renderOrder = 9;
+    this.prev.add(m);
   }
 
   // ---------------------------------------------------------------- gestos por ferramenta
@@ -380,7 +416,7 @@ export class Tools {
     }
     if (this.sel.coll === 'opens') { this.s.begin(); this.drag = { k: 'open', p }; return; }
     const def = ITEMS[v.t];
-    const y = def.mount ? undefined : this.w.place('objs', v).y;
+    const y = def.mount || (!v.l && this.w.terrain.any) ? undefined : this.w.place('objs', v).y;
     const g = this._g(p0, y);
     this.drag = { k: 'obj', off: g && !def.mount ? [v.x - g.x, v.z - g.z] : [0, 0], y, p, edge: 1 };
   }

@@ -1,4 +1,5 @@
 // Geometria de paredes, chãos e telhados, agrupada por material.
+import { BufferAttribute } from '../vendor/three.min.js';
 import { rgb, toGeometry } from './geometry.js';
 import { wk, fk, parseKey } from './store.js';
 import { parseMat } from './materials.js';
@@ -18,10 +19,10 @@ export const CEIL = 'liso:#fbfaf7';
 const BASE = 'liso:#c9c5bb';
 
 export class Buckets {
-  constructor() { this.m = new Map(); }
+  constructor() { this.m = new Map(); this.sn = 0; }
   get(mat) {
     let b = this.m.get(mat);
-    if (!b) this.m.set(mat, (b = { p: [], n: [], c: [], i: [], uv: [], s: parseMat(mat).p.s }));
+    if (!b) this.m.set(mat, (b = { p: [], n: [], c: [], i: [], uv: [], sn: [], s: parseMat(mat).p.s }));
     return b;
   }
   // quad com 4 cantos, normal, uv em metros e brilho por canto
@@ -33,6 +34,7 @@ export class Buckets {
       b.n.push(...n);
       const f = ao ? ao[q] : 1;
       b.c.push(f, f, f);
+      b.sn.push(this.sn);
       b.uv.push(uv[q][0] / b.s[0], uv[q][1] / b.s[1]);
     }
     const [A, B, C] = P;
@@ -43,7 +45,11 @@ export class Buckets {
   }
   build() {
     const out = new Map();
-    for (const [m, b] of this.m) if (b.i.length) out.set(m, toGeometry(b.p, b.n, b.c, b.i, b.uv));
+    for (const [m, b] of this.m) if (b.i.length) {
+      const g = toGeometry(b.p, b.n, b.c, b.i, b.uv);
+      g.setAttribute('sn', new BufferAttribute(new Float32Array(b.sn), 1));
+      out.set(m, g);
+    }
     return out;
   }
 }
@@ -212,7 +218,8 @@ export function stairCells(objs, l) {
 
 export const isPool = (m) => typeof m === 'string' && m.startsWith('agua');
 
-export function buildFloors(store, l, rooms) {
+// dry(x,z): quadrado abrigado; ter: relevo (só no rés do chão)
+export function buildFloors(store, l, rooms, dry = () => true, ter = null) {
   const B = new Buckets();
   const water = new Buckets();
   const mask = new Buckets();
@@ -238,6 +245,7 @@ export function buildFloors(store, l, rooms) {
     if (!k.startsWith(pre)) continue;
     const [, x, z] = parseKey(k);
     if (hole.has(x + ',' + z)) continue;
+    B.sn = dry(x, z) ? 0 : 1;
     const sq = (y) => [[x, y, z], [x + 1, y, z], [x + 1, y, z + 1], [x, y, z + 1]];
     if (isPool(mat)) {
       if (l) continue;
@@ -256,6 +264,22 @@ export function buildFloors(store, l, rooms) {
       water.quad(mat, sq(-0.12), [0, 1, 0], uvs(x, z));
       mask.quad(BASE, sq(0.001), [0, 1, 0], uvs(x, z));
       continue;
+    }
+    if (ter?.any && !l) { // caminhos e relvados acompanham o relevo
+      const H = [ter.node(x, z), ter.node(x + 1, z), ter.node(x + 1, z + 1), ter.node(x, z + 1)];
+      if (H.some((v) => v)) {
+        const P = sq(yt).map((p, i) => [p[0], p[1] + H[i], p[2]]);
+        let n = [(H[0] + H[3] - H[1] - H[2]) / 2, 1, (H[0] + H[1] - H[2] - H[3]) / 2];
+        const m = Math.hypot(...n);
+        n = n.map((v) => v / m);
+        B.quad(mat, P, n, uvs(x, z));
+        const E = [[0, 1], [2, 3], [3, 0], [1, 2]];
+        for (let s = 0; s < 4; s++) if (!at(x + sides[s][0], z + sides[s][1])) {
+          const [a, b] = E[s], dn = (p) => [p[0], p[1] - FT - 0.02, p[2]];
+          B.quad(BASE, [P[a], P[b], dn(P[b]), dn(P[a])], sides[s][2], [[0, 1], [1, 1], [1, 0], [0, 0]]);
+        }
+        continue;
+      }
     }
     B.quad(mat, sq(yt), [0, 1, 0], uvs(x, z), [corner(x, z), corner(x + 1, z), corner(x + 1, z + 1), corner(x, z + 1)]);
     if (l) B.quad(CEIL, sq(yb), [0, -1, 0], uvs(x, z));
@@ -281,6 +305,11 @@ export const ROOFS = {
   gambrel: { n: 'Mansarda', h: 2.6, prof: [[0, 0], [0.18, 0.62], [0.5, 1], [0.82, 0.62], [1, 0]] },
   barrel: { n: 'Abóbada', h: 1.8, prof: arc(12) },
   butterfly: { n: 'Borboleta', h: 0.9, prof: [[0, 1], [0.5, 0], [1, 1]] },
+  pagoda: { n: 'Pagode', h: 2.2, ring: [[1.12, 0.1], [0.78, 0.16], [0.5, 0.4], [0.24, 0.72], [0, 1]] },
+  dome: { n: 'Cúpula', h: 2.4, ring: Array.from({ length: 10 }, (_, i) => [Math.cos((i / 9) * Math.PI / 2), Math.sin((i / 9) * Math.PI / 2)]) },
+  onion: { n: 'Cúpula bolbosa', h: 3.4, ring: [[0.92, 0], [1.02, 0.1], [1.04, 0.22], [0.94, 0.36], [0.7, 0.5], [0.42, 0.62], [0.2, 0.74], [0.08, 0.88], [0, 1]] },
+  spire: { n: 'Torre pontiaguda', h: 4.5, ring: [[1.1, -0.03], [0.86, 0.12], [0, 1]] },
+  mansard: { n: 'Mansarda francesa', h: 2.4, ring: [[1.02, 0], [0.82, 0.72], [0.86, 0.75], [0, 1]] },
   saw: { n: 'Dente de serra', h: 1.4, prof: [[0, 0], [0.86, 1], [1, 0]] },
   flat: { n: 'Terraço', h: 0.5 },
 };
@@ -288,6 +317,7 @@ const RT = 0.13;
 
 export function buildRoof(r) {
   const B = new Buckets();
+  B.sn = 1;
   const W = r.x1 - r.x0, D = r.z1 - r.z0;
   const y0 = (r.l + 1) * LH;
   const dir = ((r.dir % 4) + 4) % 4;
@@ -331,6 +361,25 @@ export function buildRoof(r) {
         poly(r.g, [P(inn[i][0], 0.16, inn[i][1]), P(inn[j][0], 0.16, inn[j][1]), P(inn[j][0], 0.16 + H, inn[j][1]), P(inn[i][0], 0.16 + H, inn[i][1])], out.map((v) => -v), [[0, 0], [L, 0], [L, H], [0, H]]);
         poly(TRIM, [P(c[i][0], 0.16 + H, c[i][1]), P(c[j][0], 0.16 + H, c[j][1]), P(inn[j][0], 0.16 + H, inn[j][1]), P(inn[i][0], 0.16 + H, inn[i][1])], [0, 1, 0], uv4);
       }
+    }
+    return B.build();
+  }
+
+  const ring = ROOFS[r.t]?.ring;
+  if (ring) { // anéis que encolhem até ao topo, sempre assentes na planta
+    const C = [[-1, -1], [1, -1], [1, 1], [-1, 1]], pt = ([k, y], i) => { const e = k * (1 + o / Math.min(A, S)); return P(A / 2 + (C[i][0] * A * e) / 2, y * H + RT, S / 2 + (C[i][1] * S * e) / 2); };
+    for (let i = 0; i < 4; i++) {
+      const j = (i + 1) % 4, L = i % 2 ? S : A, out = dirV(C[i][0] + C[j][0], 0.6, C[i][1] + C[j][1]);
+      let v = 0;
+      for (let q = 0; q < ring.length - 1; q++) {
+        const a = ring[q], b = ring[q + 1], sl = Math.hypot((a[0] - b[0]) * (i % 2 ? A : S) / 2, (b[1] - a[1]) * H);
+        const p = [pt(a, i), pt(a, j), pt(b, j), pt(b, i)], w = (k) => [L / 2 - (L * k) / 2, L / 2 + (L * k) / 2];
+        const under = b[0] > a[0]; // barriga: a face olha para baixo e para fora
+        poly(r.m, p, under ? dirV(C[i][0] + C[j][0], -0.3, C[i][1] + C[j][1]) : out, [[w(a[0])[0], v], [w(a[0])[1], v], [w(b[0])[1], v + sl], [w(b[0])[0], v + sl]]);
+        v += sl;
+      }
+      const e = ring[0];
+      poly(TRIM, [pt(e, i), pt(e, j), pt([0.9, e[1] - RT / H], j), pt([0.9, e[1] - RT / H], i)], [0, -1, 0], uv4);
     }
     return B.build();
   }
@@ -413,6 +462,12 @@ export function roofHeight(r, x, z) {
   if (r.t === 'hip') {
     const m = Math.min(x - r.x0, r.x1 - x, z - r.z0, r.z1 - z), n = Math.min(W, D) / 2;
     return y0 + RT + (r.h * Math.min(m, n)) / n;
+  }
+  const ring = ROOFS[r.t]?.ring;
+  if (ring) {
+    const k = Math.max(Math.abs(x - (r.x0 + r.x1) / 2) / (W / 2), Math.abs(z - (r.z0 + r.z1) / 2) / (D / 2));
+    for (let i = ring.length - 1; i > 0; i--) if (k <= ring[i - 1][0]) { const [a, b] = [ring[i], ring[i - 1]]; return y0 + RT + r.h * (a[1] + ((b[1] - a[1]) * (k - a[0])) / Math.max(1e-6, b[0] - a[0])); }
+    return y0 + RT;
   }
   const along = r.dir % 2 === 0;
   let b = along ? (z - r.z0) / D : (x - r.x0) / W;

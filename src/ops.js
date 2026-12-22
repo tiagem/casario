@@ -281,7 +281,7 @@ export function removeObj(s, coll, id) {
 export function newRoof(s, l, t, x0, z0, x1, z1, mats) {
   const w = x1 - x0, d = z1 - z0;
   const span = Math.min(w, d);
-  const h = t === 'flat' ? ROOFS.flat.h : Math.round(Math.max(0.6, Math.min(ROOFS[t].h, span * 0.42)) * 10) / 10;
+  const h = t === 'flat' ? ROOFS.flat.h : Math.round(Math.max(0.6, Math.min(ROOFS[t].h, span * (ROOFS[t].ring ? 0.7 : 0.42))) * 10) / 10;
   return { t, l, x0, z0, x1, z1, dir: w >= d ? 0 : 1, h, o: t === 'flat' ? 0.1 : 0.4, m: mats.roof, g: mats.outer };
 }
 

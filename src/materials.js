@@ -1,6 +1,7 @@
 // Padrões procedimentais. Um material é "padrao:cor1:cor2".
 import { CanvasTexture, RepeatWrapping, SRGBColorSpace, MeshStandardMaterial } from '../vendor/three.min.js';
 import { shade, rng } from './geometry.js';
+import { weatherize } from './weather.js';
 
 export const PALETTE = [
   '#ffffff', '#f3efe6', '#e2d8c5', '#c9b99c', '#a58d6b', '#8a5a34', '#5d3b24', '#33251c',
@@ -440,6 +441,7 @@ export function material(mat) {
     const px = p.id === 'liso' || p.id === 'telhaliso' ? 256 : 512;
     if (!heights.has(p.id)) heights.set(p.id, wrap(new CanvasTexture(canvasFor(matOf(p.id), px, { height: true }))));
     m = new MeshStandardMaterial({ map: wrap(new CanvasTexture(canvasFor(mat, px)), true), bumpMap: heights.get(p.id), bumpScale: f.b ?? 1, roughness: f.r ?? 0.8, metalness: f.m || 0, vertexColors: true });
+    weatherize(m);
     m.userData.mat = mat;
     mats.set(mat, m);
   }
