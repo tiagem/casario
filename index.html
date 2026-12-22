@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<title>Casario</title>
+<meta name="claude:search" content="Casario é um jogo criativo de construção de casas em 3D, ao estilo do modo construção de The Sims, sem dinheiro nem limites. Desenha divisões, põe portas, janelas, telhados e escadas, pinta paredes e chãos, mobila e ajardina, e depois visita a casa a pé. Pensado para jogar no telemóvel na horizontal. House builder sandbox game.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=overlays-content">
+<meta name="theme-color" content="#173f86">
+<meta name="description" content="Constrói casas sem limites, no telemóvel.">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Casario">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="preload" href="vendor/bricolage.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="c" aria-label="Terreno e casa em 3D"></canvas>
+
+<div id="hud">
+  <nav id="rail" aria-label="Ferramentas"></nav>
+  <section id="tray" aria-label="Catálogo" hidden>
+    <div id="chips" role="tablist"></div>
+    <div id="body"></div>
+    <div id="foot"></div>
+  </section>
+  <div id="tl" class="bar"></div>
+  <div id="tr" class="bar"></div>
+  <div id="floors" class="stack"></div>
+  <div id="orbit" role="button" tabindex="0" aria-label="Rodar a câmara. Arrasta para rodar, toca para virar 90 graus"></div>
+  <div id="selbar" class="bar" hidden></div>
+  <div id="pop" hidden></div>
+</div>
+
+<div id="walkui" hidden>
+  <div id="stick" aria-hidden="true"><i></i></div>
+  <button id="walkexit" class="pill"></button>
+</div>
+
+<div id="label" hidden></div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<div id="home" hidden></div>
+<dialog id="dlg"></dialog>
+
+<div id="portrait"><div id="porticon"></div><p>Roda o telemóvel</p><span>O Casario joga-se na horizontal.</span></div>
+<noscript>Este jogo precisa de JavaScript.</noscript>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
