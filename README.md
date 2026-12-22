@@ -2,6 +2,8 @@
 
 Jogo criativo de construção de casas em 3D, para o telemóvel na horizontal. Sem dinheiro nem limites.
 
+**Jogar:** https://casario-tan.vercel.app
+
 - **Jogar no computador:** `npm start` e abrir http://localhost:8080
 - **Testes:** `npm test`
 - **Publicar:** é um site estático, sem compilação. Copia a pasta para qualquer alojamento com HTTPS (GitHub Pages, Netlify, Cloudflare Pages). O HTTPS é obrigatório para instalar e jogar sem internet.
